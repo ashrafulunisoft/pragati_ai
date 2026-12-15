@@ -43,6 +43,56 @@ class ChatbotController extends Controller
             $imageDataUrl = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($file->getRealPath()));
         }
 
+        // Build user & package context first for AI-First Function Calling
+        $orders = Order::where('user_id', $user->id)
+            ->with('package')
+            ->orderBy('created_at', 'desc')
+            ->limit(10)
+            ->get();
+
+        $claims = Claim::where('user_id', $user->id)
+            ->with(['package', 'order'])
+            ->orderBy('created_at', 'desc')
+            ->limit(10)
+            ->get();
+
+        $ordersInfo = $orders->map(function ($order) {
+            $claimed = (float)Claim::where('order_id', $order->id)->where('status', '!=', 'rejected')->sum('claim_amount');
+            $coverage = (float)$order->package->coverage_amount;
+            $remaining = max(0, $coverage - $claimed);
+            return "Order #{$order->id}: {$order->package->name} | Policy: {$order->policy_number} | Status: {$order->status} | Coverage: ৳{$coverage} | Claimed: ৳{$claimed} | Remaining: ৳{$remaining}";
+        })->implode("\n");
+
+        $claimsInfo = $claims->map(function ($claim) {
+            return "Claim #{$claim->claim_number}: {$claim->package->name} | Amount: ৳{$claim->claim_amount} | Status: {$claim->status}";
+        })->implode("\n");
+
+        $userContext = "User ID: {$user->id}, Name: {$user->name}, Email: {$user->email}\n\nYOUR POLICIES:\n" . ($ordersInfo ?: "No policies yet.") . "\n\nYOUR CLAIMS:\n" . ($claimsInfo ?: "No claims yet.") . "\n\nUser asks in Bengali, Banglish, or English. Respond in the same language.";
+
+        $packages = InsurancePackage::where('is_active', true)->orderBy('id')->get();
+        $packagesInfo = $packages->map(function ($pkg) {
+            return "Package {$pkg->id}: {$pkg->name} | Price: ৳{$pkg->price} | Coverage: ৳{$pkg->coverage_amount} | {$pkg->duration_months} months";
+        })->implode("\n");
+
+        $lastImageInfo = session('chatbot_last_image_info');
+        $allContext = $userContext
+            . "\n\nAVAILABLE PACKAGES:\n" . $packagesInfo
+            . ($lastImageInfo ? "\n\nPREVIOUS EXTRACTED IMAGE DETAILS:\n" . $lastImageInfo : "");
+
+        $promptMessage = $message !== ''
+            ? $message
+            : 'Analyze this image and extract any insurance package order or claim details (package name/id, policy number, bill amount, reason).';
+
+        // AI-FIRST: Send to AI model first for reasoning + native Function/Tool Calling
+        $toolResult = $this->runAiWithTools($promptMessage, $allContext, $user->id, $imageDataUrl);
+        if ($toolResult['used_tool']) {
+            if ($imageDataUrl && !empty($this->lastOcrText)) {
+                session(['chatbot_last_image_info' => $this->lastOcrText]);
+            }
+            return response()->json(['reply' => $toolResult['reply']]);
+        }
+
+        // Safety-net fallback to deterministic handlers (preserved, not deleted) if AI returned text without calling a tool
         if (!$imageDataUrl) {
 
         // Handle pending multi-turn selection (when bot just asked which package or order)
@@ -112,53 +162,9 @@ class ChatbotController extends Controller
         if ($packageListReply = $this->resolvePackageListIntent($message)) {
             return response()->json(['reply' => $packageListReply]);
         }
-        } // end text-only fast paths
+        } // end text-only safety-net paths
 
-        // Build user context
-        if ($user) {
-            $orders = Order::where('user_id', $user->id)
-                ->with('package')
-                ->orderBy('created_at', 'desc')
-                ->limit(10)
-                ->get();
-
-            $claims = Claim::where('user_id', $user->id)
-                ->with(['package', 'order'])
-                ->orderBy('created_at', 'desc')
-                ->limit(10)
-                ->get();
-
-            $ordersInfo = $orders->map(function($order) {
-                $claimed = (float)Claim::where('order_id', $order->id)->where('status', '!=', 'rejected')->sum('claim_amount');
-                $coverage = (float)$order->package->coverage_amount;
-                $remaining = max(0, $coverage - $claimed);
-                return "Order #{$order->id}: {$order->package->name} | Policy: {$order->policy_number} | Status: {$order->status} | Coverage: ৳{$coverage} | Claimed: ৳{$claimed} | Remaining: ৳{$remaining}";
-            })->implode("\n");
-
-            $claimsInfo = $claims->map(function($claim) {
-                return "Claim #{$claim->claim_number}: {$claim->package->name} | Amount: ৳{$claim->claim_amount} | Status: {$claim->status}";
-            })->implode("\n");
-
-            $userContext = "User ID: {$user->id}, Name: {$user->name}\n\nYOUR POLICIES:\n" . ($ordersInfo ?: "No policies yet.") . "\n\nYOUR CLAIMS:\n" . ($claimsInfo ?: "No claims yet.") . "\n\nUser asks in Bengali or English. Respond in same language.";
-        } else {
-            $userContext = "User is NOT logged in. Ask to login first.";
-        }
-
-        $packages = InsurancePackage::where('is_active', true)->orderBy('id')->get();
-        $packagesInfo = $packages->map(function($pkg) {
-            return "Package {$pkg->id}: {$pkg->name} | Price: ৳{$pkg->price} | Coverage: ৳{$pkg->coverage_amount} | {$pkg->duration_months} months";
-        })->implode("\n");
-
-        $lastImageInfo = session('chatbot_last_image_info');
-        $allContext = $userContext
-            . "\n\nAVAILABLE PACKAGES:\n" . $packagesInfo
-            . ($lastImageInfo ? "\n\nPREVIOUS EXTRACTED IMAGE DETAILS:\n" . $lastImageInfo : "");
-
-        $promptMessage = $message !== ''
-            ? $message
-            : 'Analyze this image and extract any insurance package order or claim details (package name/id, policy number, bill amount, reason).';
-
-        $reply = $this->callMiniMax($promptMessage, $allContext, $imageDataUrl);
+        $reply = $toolResult['reply'] ?? $this->callMiniMax($promptMessage, $allContext, $imageDataUrl);
         if ($actionReply = $this->executeAiAction($reply, $user->id)) {
             session()->forget(['chatbot_pending', 'chatbot_last_image_info']);
             return response()->json(['reply' => $actionReply]);
@@ -171,6 +177,227 @@ class ChatbotController extends Controller
         }
 
         return response()->json(['reply' => $reply]);
+    }
+
+    /**
+     * AI-First Function Calling pipeline:
+     * 1) Sends user message/image to AI (Gemini primary for fast tool calling -> Z.ai glm-5.3 -> Local Ollama)
+     * 2) Executes any requested PHP function tools (create_order, create_claim, get_policies, get_claim_summary, get_packages)
+     * 3) Passes tool result back to AI to formulate the final customer reply (preserving exact figures).
+     */
+    private function runAiWithTools(string $message, string $allContext, int $userId, ?string $imageDataUrl = null): array
+    {
+        $apiKey = config('services.minimax.api_key');
+        $host = rtrim((string)config('services.minimax.host', 'https://generativelanguage.googleapis.com/v1beta/openai'), '/');
+        $model = config('services.minimax.model', 'gemini-3.1-flash-lite');
+
+        $systemPrompt = "You are Unisoft AI Insurance Assistant. Analyze the user's request carefully. "
+            . "Use the provided functions/tools whenever the user asks to buy/order a package or policy, file a claim, view policies/orders, check claim/coverage totals, or list available packages. "
+            . "If an image is attached, extract all text/fields (Name, Phone, Email, Policy Number, Amount, Reason) and call the appropriate tool if requested. "
+            . "When presenting a tool result to the user, keep ALL numbers, IDs, policy numbers, customer details, and amounts 100% exact in standard digits (0-9, e.g., ৳1,002,000.00). "
+            . "Respond concisely in the user's language (English, Bengali, or Banglish).\n\n" . $allContext;
+
+        $userContent = $imageDataUrl
+            ? [
+                ['type' => 'text', 'text' => $message],
+                ['type' => 'image_url', 'image_url' => ['url' => $imageDataUrl]],
+            ]
+            : $message;
+
+        $tools = $this->getToolDefinitions();
+
+        if (!empty($apiKey)) {
+            try {
+                $messages = [
+                    ['role' => 'system', 'content' => $systemPrompt],
+                    ['role' => 'user', 'content' => $userContent],
+                ];
+
+                $res = Http::withHeaders([
+                    'Authorization' => 'Bearer ' . $apiKey,
+                    'Content-Type' => 'application/json',
+                ])->timeout(25)->post($host . '/v1/chat/completions', [
+                    'model' => $model,
+                    'messages' => $messages,
+                    'tools' => $tools,
+                    'temperature' => 0.1,
+                    'max_tokens' => 700,
+                ]);
+
+                if ($res->status() === 200) {
+                    $assistantMsg = $res->json()['choices'][0]['message'] ?? null;
+                    if ($assistantMsg && !empty($assistantMsg['tool_calls'])) {
+                        $messages[] = $assistantMsg;
+                        $rawToolOutputs = [];
+
+                        foreach ($assistantMsg['tool_calls'] as $tc) {
+                            $fnName = $tc['function']['name'] ?? '';
+                            $args = json_decode((string)($tc['function']['arguments'] ?? '{}'), true) ?: [];
+                            $toolOutput = $this->dispatchToolCall($fnName, $args, $userId);
+                            $rawToolOutputs[] = $toolOutput;
+
+                            $messages[] = [
+                                'role' => 'tool',
+                                'tool_call_id' => $tc['id'] ?? $fnName,
+                                'content' => $toolOutput,
+                            ];
+                        }
+
+                        // Second AI pass: AI reads the real PHP function result and replies to the customer
+                        $res2 = Http::withHeaders([
+                            'Authorization' => 'Bearer ' . $apiKey,
+                            'Content-Type' => 'application/json',
+                        ])->timeout(20)->post($host . '/v1/chat/completions', [
+                            'model' => $model,
+                            'messages' => $messages,
+                            'temperature' => 0.1,
+                            'max_tokens' => 800,
+                        ]);
+
+                        if ($res2->status() === 200) {
+                            $finalText = trim((string)($res2->json()['choices'][0]['message']['content'] ?? ''));
+                            if ($finalText !== '') {
+                                return ['used_tool' => true, 'reply' => $this->cleanResponse($finalText)];
+                            }
+                        }
+
+                        return ['used_tool' => true, 'reply' => implode("\n\n", $rawToolOutputs)];
+                    }
+
+                    if (!empty($assistantMsg['content'])) {
+                        return ['used_tool' => false, 'reply' => $this->cleanResponse($assistantMsg['content'])];
+                    }
+                }
+            } catch (\Exception $e) {
+                // Fall through to Z.ai / Local Ollama
+            }
+        }
+
+        // Cloud / Local fallback if primary Gemini failed
+        return ['used_tool' => false, 'reply' => null];
+    }
+
+    private function getToolDefinitions(): array
+    {
+        return [
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'get_packages',
+                    'description' => 'Get all active insurance packages with ID, name, price, coverage amount, and duration.',
+                    'parameters' => ['type' => 'object', 'properties' => new \stdClass()],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'create_order',
+                    'description' => 'Purchase/order an insurance package for the user. Extract customer_name, customer_phone, customer_email from the message or previous image details if present.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'package_id' => ['type' => 'integer', 'description' => 'Active InsurancePackage ID (default to the only active package if only one exists)'],
+                            'customer_name' => ['type' => 'string', 'description' => 'Customer full name if provided'],
+                            'customer_phone' => ['type' => 'string', 'description' => 'Customer phone number if provided'],
+                            'customer_email' => ['type' => 'string', 'description' => 'Customer email if provided'],
+                        ],
+                        'required' => ['package_id'],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'get_policies',
+                    'description' => 'Get policy-wise details (Order ID, Policy Number, Customer Name/Email, Package, Price, Coverage, Claimed, Remaining, Valid Dates, Claims count).',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'order_id' => ['type' => 'integer', 'description' => 'Optional specific numeric Order ID'],
+                            'policy_number' => ['type' => 'string', 'description' => 'Optional specific Policy Number like PL-2026-...'],
+                            'latest_only' => ['type' => 'boolean', 'description' => 'Set true if user asks which policy they just bought'],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'get_claim_summary',
+                    'description' => 'Get exact total claim count, total claimed amount, total remaining claimable coverage, and per-policy balance.',
+                    'parameters' => ['type' => 'object', 'properties' => new \stdClass()],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'create_claim',
+                    'description' => 'File a new insurance claim against an active policy/order.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'order_id' => ['type' => 'integer', 'description' => 'Numeric Order ID (e.g. 25)'],
+                            'policy_number' => ['type' => 'string', 'description' => 'Policy Number (e.g. PL-2026-...) if order_id is not given'],
+                            'amount' => ['type' => 'number', 'description' => 'Claim amount in BDT (e.g. 2000 for 2k); 0 if not specified'],
+                            'reason' => ['type' => 'string', 'description' => 'Short reason for the claim'],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    private function dispatchToolCall(string $name, array $args, int $userId): string
+    {
+        switch ($name) {
+            case 'get_packages':
+                return $this->resolvePackageListIntent('ki ki package ace?') ?? 'No active packages found.';
+
+            case 'create_order':
+                $packageId = (int)($args['package_id'] ?? 0);
+                if ($packageId <= 0) {
+                    $packageId = (int)(InsurancePackage::where('is_active', true)->value('id') ?? 0);
+                }
+                $customerInfo = array_merge($this->extractCustomerInfoFromSession(), array_filter([
+                    'name' => $args['customer_name'] ?? null,
+                    'phone' => $args['customer_phone'] ?? null,
+                    'email' => $args['customer_email'] ?? null,
+                ]));
+                session()->forget(['chatbot_pending', 'chatbot_last_image_info']);
+                return $this->createOrder($userId, $packageId, $customerInfo);
+
+            case 'get_policies':
+                if (!empty($args['latest_only'])) {
+                    return $this->resolvePolicyDetailsIntent('ami ekhon konta kinla', $userId) ?? 'No policies found.';
+                }
+                if (!empty($args['policy_number'])) {
+                    return $this->resolvePolicyDetailsIntent('policy details ' . $args['policy_number'], $userId) ?? 'Policy not found.';
+                }
+                if (!empty($args['order_id'])) {
+                    return $this->resolvePolicyDetailsIntent('Order #' . (int)$args['order_id'] . ' details', $userId) ?? 'Order not found.';
+                }
+                return $this->resolvePolicyDetailsIntent('sob golo policy details', $userId) ?? 'No policies found.';
+
+            case 'get_claim_summary':
+                return $this->resolveClaimSummaryIntent('total claim and coverage balance?', $userId) ?? 'No claims found.';
+
+            case 'create_claim':
+                $orderId = !empty($args['order_id']) ? (int)$args['order_id'] : null;
+                if (!$orderId && !empty($args['policy_number'])) {
+                    $orderId = Order::where('user_id', $userId)
+                        ->where('policy_number', strtoupper(trim((string)$args['policy_number'])))
+                        ->value('id');
+                }
+                if (!$orderId) {
+                    return 'Please specify a valid Order ID or Policy Number to file a claim.';
+                }
+                $amount = (float)($args['amount'] ?? 0);
+                $reason = trim((string)($args['reason'] ?? '')) ?: 'Claim requested via chat';
+                return $this->createClaim($userId, $orderId, $amount, $reason);
+
+            default:
+                return 'Unknown tool.';
+        }
     }
 
     private function normalizeDigits(string $text): string
@@ -300,7 +527,7 @@ class ChatbotController extends Controller
     private function resolveClaimSummaryIntent(string $message, int $userId): ?string
     {
         $hasClaimOrCoverageWord = preg_match('/\b(claim|cliam|claims|cliams|coverage|balance)\b|ক্লেইম|দাবি|কভারেজ|ব্যালেন্স/iu', $message);
-        $isSummaryQuestion = preg_match('/\b(koto|koty|kototakar|koyta|koita|koto\s*golo|koto\s*gula|how much|how many|total|remaining|balance|parbo|ace|ache|koreci|koresi|korchi|status|list)\b|কত|কয়টা|আছে|পারবো|বাকি|\?$/iu', $message);
+        $isSummaryQuestion = preg_match('/\b(koto|koty|kototakar|koyta|koita|koto\s*golo|koto\s*gula|how much|how many|total|remaining|balance|parbo|ace|ache|koreci|koresi|korchi|status|list)\b|কত|কয়টা|আছে|পারবো|বাকি/iu', $message);
 
         if (!$hasClaimOrCoverageWord || !$isSummaryQuestion) {
             return null;
