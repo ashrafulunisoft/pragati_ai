@@ -1,1 +1,4 @@
 env_backup/
+.env
+.env.*
+!.env.example

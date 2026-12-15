@@ -6,12 +6,11 @@
         <!-- Header -->
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3.5rem; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 1.5rem;">
             <div class="d-flex align-items-center gap-3">
-                {{-- <div class="logo-vms" style="width: 44px; height: 44px; font-size: 1.2rem;">V</div> --}}
-                <div class="text-center gap-3 mb-3 ">
-                    <img class="bg-white " src="{{ asset('vms/logo/ucb-bank-logo-bg_removed.png') }}" style="height: 80px; width: 100px; border-radius:10px;" alt="UCB Bank Logo">
+                <div class="d-flex align-items-center justify-content-center rounded-3" style="width: 44px; height: 44px; background: linear-gradient(135deg, #1d4ed8, #4f46e5); color: #fff; font-weight: 900; font-size: 1.2rem; box-shadow: 0 0 15px rgba(79,70,229,0.35);">
+                    <i class="fas fa-shield-halved"></i>
                 </div>
                 <div>
-                    <h6 class="fw-800 mb-0 text-white text-shadow-white">UCB BANK</h6>
+                    <h6 class="fw-800 mb-0 text-white text-shadow-white">UNISOFT</h6>
                     <span class="permission-title" style="font-size: 0.7rem; margin: 0; text-shadow-blue">VISITOR SYSTEM</span>
                 </div>
             </div>

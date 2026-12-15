@@ -1,15 +1,15 @@
 @extends('layouts.admin')
 
-@section('title', 'Create Insurance Package - UCB Bank')
+@section('title', 'Create Insurance Package - Unisoft')
 
 @section('content')
 <div class="glass-card glass-card-dark">
     <!-- Header -->
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 1.5rem;">
         <div class="d-flex align-items-center gap-3">
-            <div class="logo-vms" style="width: 44px; height: 44px; font-size: 1.2rem;">V</div>
+            <div class="logo-vms" style="width: 44px; height: 44px; font-size: 1.2rem;">U</div>
             <div>
-                <h6 class="fw-800 mb-0 text-white text-shadow-white">UCB BANK</h6>
+                <h6 class="fw-800 mb-0 text-white text-shadow-white">UNISOFT</h6>
                 <span class="permission-title" style="font-size: 0.7rem; margin: 0; text-shadow-blue">ADMIN PANEL</span>
             </div>
         </div>

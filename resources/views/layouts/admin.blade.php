@@ -52,8 +52,8 @@
 
         body {
             font-family: 'Inter', sans-serif;
-            background: var(--bg-page);
-            background-attachment: fixed;
+            background: linear-gradient(135deg, rgba(10, 15, 30, 0.45), rgba(15, 23, 42, 0.55)), url("{{ asset('images/admin-bg.jpg') }}") center / cover no-repeat fixed;
+            background-color: var(--bg-page);
             min-height: 100vh;
             color: #fff;
             margin: 0;
@@ -76,7 +76,9 @@
         /* Sidebar Desktop */
         .sidebar {
             width: var(--sidebar-width);
-            background: var(--sidebar-bg);
+            background: rgba(15, 23, 42, 0.52);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
             border-right: 1px solid var(--glass-border);
             height: 100vh;
             position: fixed;
@@ -383,9 +385,9 @@
 
         /* --- Dashboard Specific Styles --- */
         .glass-card-dark {
-            background: rgba(255, 255, 255, 0.03);
-            backdrop-filter: blur(35px);
-            -webkit-backdrop-filter: blur(35px);
+            background: rgba(15, 23, 42, 0.42);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
             border: 1px solid rgba(59, 130, 246, 0.2);
             border-radius: 40px;
             padding: 3.5rem;

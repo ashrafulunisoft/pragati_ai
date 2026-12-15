@@ -97,6 +97,16 @@ class ChatbotController extends Controller
         if ($orderReply = $this->resolveOrderIntent($message, $user->id)) {
             return response()->json(['reply' => $orderReply]);
         }
+
+        // THIRD: Policy-wise full details (per-policy breakdown)
+        if ($policyDetailsReply = $this->resolvePolicyDetailsIntent($message, $user->id)) {
+            return response()->json(['reply' => $policyDetailsReply]);
+        }
+
+        // FOURTH: Exact claim & remaining coverage summary (avoids LLM math mistakes)
+        if ($claimSummaryReply = $this->resolveClaimSummaryIntent($message, $user->id)) {
+            return response()->json(['reply' => $claimSummaryReply]);
+        }
         } // end text-only fast paths
 
         // Build user context
@@ -134,7 +144,10 @@ class ChatbotController extends Controller
             return "Package {$pkg->id}: {$pkg->name} | Price: ৳{$pkg->price} | Coverage: ৳{$pkg->coverage_amount} | {$pkg->duration_months} months";
         })->implode("\n");
 
-        $allContext = $userContext . "\n\nAVAILABLE PACKAGES:\n" . $packagesInfo;
+        $lastImageInfo = session('chatbot_last_image_info');
+        $allContext = $userContext
+            . "\n\nAVAILABLE PACKAGES:\n" . $packagesInfo
+            . ($lastImageInfo ? "\n\nPREVIOUS EXTRACTED IMAGE DETAILS:\n" . $lastImageInfo : "");
 
         $promptMessage = $message !== ''
             ? $message
@@ -142,11 +155,112 @@ class ChatbotController extends Controller
 
         $reply = $this->callMiniMax($promptMessage, $allContext, $imageDataUrl);
         if ($actionReply = $this->executeAiAction($reply, $user->id)) {
-            session()->forget('chatbot_pending');
+            session()->forget(['chatbot_pending', 'chatbot_last_image_info']);
             return response()->json(['reply' => $actionReply]);
         }
 
+        if ($imageDataUrl) {
+            session(['chatbot_last_image_info' => $reply]);
+        }
+
         return response()->json(['reply' => $reply]);
+    }
+
+    /**
+     * Return full policy-wise details (Price, Coverage, Claimed, Remaining, Validity, Claims)
+     * for all user policies or a specific Order ID / Policy Number.
+     */
+    private function resolvePolicyDetailsIntent(string $message, int $userId): ?string
+    {
+        $hasPolicyWord = preg_match('/\b(policy|polisy|policies|order|orders|ordar)\b|পলিসি|অর্ডার/iu', $message);
+        $hasDetailWord = preg_match('/\b(detail|details|wise|ways|status|list|all|sob|gob|show|dekhaw|dekhao|dekhte)\b|দেখাও|তালিকা|বিস্তারিত|সবগুলো/iu', $message);
+        $isCountOnly = preg_match('/\b(koyta|koita|how many|total|count)\b|কয়টা|কতটি/iu', $message)
+            && !preg_match('/\b(detail|details|wise|ways|dekhaw|dekhao)\b|বিস্তারিত/iu', $message);
+
+        if (!$hasPolicyWord || !$hasDetailWord || $isCountOnly) {
+            return null;
+        }
+
+        $query = Order::where('user_id', $userId)->with('package')->orderBy('id', 'desc');
+
+        if (preg_match('/\b(PL-\d{4}-[A-Z0-9]+)\b/i', $message, $pm)) {
+            $query->where('policy_number', strtoupper($pm[1]));
+        } elseif (preg_match('/(?:order|ordar|policy|polisy)\s*(?:no|number)?\s*[#:]?\s*(\d+)|#(\d+)/i', $message, $om)) {
+            $query->where('id', (int)($om[1] ?: $om[2]));
+        }
+
+        $orders = $query->get();
+        if ($orders->isEmpty()) {
+            return 'আপনার কোনো পলিসি পাওয়া যায়নি।';
+        }
+
+        $orderIds = $orders->pluck('id');
+        $claimsByOrder = Claim::whereIn('order_id', $orderIds)
+            ->get()
+            ->groupBy('order_id');
+
+        $blocks = $orders->map(function ($order) use ($claimsByOrder) {
+            $orderClaims = $claimsByOrder->get($order->id, collect());
+            $claimed = (float)$orderClaims->where('status', '!=', 'rejected')->sum('claim_amount');
+            $coverage = (float)$order->package->coverage_amount;
+            $remaining = max(0, $coverage - $claimed);
+            $validFrom = $order->start_date ? \Carbon\Carbon::parse($order->start_date)->format('d M Y') : 'N/A';
+            $validTo = $order->end_date ? \Carbon\Carbon::parse($order->end_date)->format('d M Y') : 'N/A';
+
+            return "Order #{$order->id} | Policy: {$order->policy_number}\n"
+                . "Package: {$order->package->name} | Status: " . ucfirst($order->status) . "\n"
+                . "Price: ৳" . number_format((float)$order->package->price, 2) . " | Coverage: ৳" . number_format($coverage, 2) . "\n"
+                . "Claimed: ৳" . number_format($claimed, 2) . " | Remaining: ৳" . number_format($remaining, 2) . "\n"
+                . "Valid: {$validFrom} - {$validTo} | Claims: " . $orderClaims->count();
+        });
+
+        return "আপনার পলিসিগুলোর বিস্তারিত তথ্য (মোট {$orders->count()}টি):\n\n"
+            . $blocks->implode("\n-----------------------------\n");
+    }
+
+    /**
+     * Return exact PHP-calculated claim totals and remaining claimable coverage per policy,
+     * preventing LLM arithmetic errors.
+     */
+    private function resolveClaimSummaryIntent(string $message, int $userId): ?string
+    {
+        $hasClaimWord = preg_match('/\b(claim|cliam|claims|cliams)\b|ক্লেইম|দাবি/iu', $message);
+        $isSummaryQuestion = preg_match('/\b(koto|koty|kototakar|koyta|koita|how much|how many|total|remaining|balance|parbo|ace|ache|koreci|koresi|korchi|status|list)\b|কত|কয়টা|আছে|পারবো|বাকি|\?$/iu', $message);
+
+        if (!$hasClaimWord || !$isSummaryQuestion) {
+            return null;
+        }
+
+        $orders = Order::where('user_id', $userId)->with('package')->orderBy('id', 'desc')->get();
+        $claims = Claim::where('user_id', $userId)->with('order')->orderBy('id', 'desc')->get();
+
+        $claimsByOrder = $claims->groupBy('order_id');
+        $totalClaimed = (float)$claims->where('status', '!=', 'rejected')->sum('claim_amount');
+        $totalRemaining = 0.0;
+        $remainingLines = [];
+
+        foreach ($orders as $order) {
+            if ($order->status !== 'active') {
+                continue;
+            }
+            $orderClaimed = (float)$claimsByOrder->get($order->id, collect())->where('status', '!=', 'rejected')->sum('claim_amount');
+            $coverage = (float)$order->package->coverage_amount;
+            $rem = max(0.0, $coverage - $orderClaimed);
+            $totalRemaining += $rem;
+            $remainingLines[] = "Order #{$order->id} ({$order->policy_number}): Claimed ৳" . number_format($orderClaimed, 2) . " | Remaining ৳" . number_format($rem, 2);
+        }
+
+        $claimLines = $claims->map(function ($c) {
+            $pol = $c->order?->policy_number ?? 'N/A';
+            return "• Claim #{$c->claim_number} (Order #{$c->order_id} / {$pol}): ৳" . number_format((float)$c->claim_amount, 2) . " [" . ucfirst($c->status) . "]";
+        })->implode("\n");
+
+        return "আপনার ক্লেইম ও কভারেজের সঠিক হিসাব:\n\n"
+            . "• মোট ক্লেইম সংখ্যা: {$claims->count()}টি\n"
+            . "• মোট ক্লেইম করা হয়েছে: ৳" . number_format($totalClaimed, 2) . "\n"
+            . "• বাকি সব অ্যাক্টিভ পলিসি মিলিয়ে আরও ক্লেইম করতে পারবেন: ৳" . number_format($totalRemaining, 2) . "\n\n"
+            . ($claimLines ? "আপনার ক্লেইমগুলো:\n{$claimLines}\n\n" : "")
+            . ($remainingLines ? "পলিসি অনুযায়ী ব্যালেন্স:\n" . implode("\n", $remainingLines) : "");
     }
 
     /**
@@ -258,8 +372,19 @@ class ChatbotController extends Controller
      */
     private function executeAiAction(string $reply, int $userId): ?string
     {
-        if (preg_match('/\[\[ACTION:CREATE_ORDER\|package_id=(\d+)(?:\]\])?/i', $reply, $m)) {
-            return $this->createOrder($userId, (int)$m[1]);
+        if (preg_match('/\[\[ACTION:CREATE_ORDER\|package_id=(\d+)([^\]]*)(?:\]\])?/i', $reply, $m)) {
+            $extra = $m[2] ?? '';
+            $customerInfo = [];
+            if (preg_match('/\|name=([^|\]]*)/i', $extra, $nm)) {
+                $customerInfo['name'] = trim($nm[1]);
+            }
+            if (preg_match('/\|phone=([^|\]]*)/i', $extra, $ph)) {
+                $customerInfo['phone'] = trim($ph[1]);
+            }
+            if (preg_match('/\|email=([^|\]]*)/i', $extra, $em)) {
+                $customerInfo['email'] = trim($em[1]);
+            }
+            return $this->createOrder($userId, (int)$m[1], $customerInfo);
         }
 
         if (preg_match('/\[\[ACTION:CREATE_CLAIM\|order_id=(\d+)\|amount=([\d.]+)\|reason=([^\]]*)(?:\]\])?/i', $reply, $m)) {
@@ -270,7 +395,7 @@ class ChatbotController extends Controller
         return null;
     }
 
-    private function createOrder($userId, $packageId)
+    private function createOrder($userId, $packageId, array $customerInfo = [])
     {
         DB::beginTransaction();
         try {
@@ -278,6 +403,11 @@ class ChatbotController extends Controller
             if (!$package) {
                 return 'Package not found. Please select a valid package number (1, 2, or 3).';
             }
+
+            $user = \App\Models\User::find($userId);
+            $customerName = !empty($customerInfo['name']) ? $customerInfo['name'] : ($user?->name ?? 'N/A');
+            $customerEmail = !empty($customerInfo['email']) ? $customerInfo['email'] : ($user?->email ?? 'N/A');
+            $customerPhone = !empty($customerInfo['phone']) ? $customerInfo['phone'] : null;
 
             $policyNumber = 'PL-' . date('Y') . '-' . strtoupper(uniqid());
             $startDate = now();
@@ -294,8 +424,14 @@ class ChatbotController extends Controller
 
             DB::commit();
 
+            $customerLines = "Customer Name: {$customerName}\nEmail: {$customerEmail}";
+            if ($customerPhone) {
+                $customerLines .= "\nPhone: {$customerPhone}";
+            }
+
             return "Policy Created Successfully!
 
+{$customerLines}
 Policy Number: {$policyNumber}
 Package: {$package->name}
 Coverage: ৳{$package->coverage_amount}
@@ -420,42 +556,93 @@ Your claim has been submitted for review. We will contact you within 2-3 busines
             ? " An image is attached: extract package/policy/bill/receipt/prescription details from the image. If it clearly shows a medical bill/receipt/claim document and the user has an active policy in YOUR POLICIES (use the matching policy, or the only active policy if just one exists), output ONLY [[ACTION:CREATE_CLAIM|order_id=<id>|amount=<extracted_total_or_0>|reason=<short_summary>]]. If it clearly shows a package to buy from AVAILABLE PACKAGES, output ONLY [[ACTION:CREATE_ORDER|package_id=<id>]]. Otherwise summarize the extracted details and ask how to proceed."
             : "";
 
+        $systemPrompt = "You are Unisoft AI Insurance Assistant. Be friendly and helpful. Give SHORT, DIRECT answers. Never show internal thinking or notes. Never explain what you are doing. Just give the answer. Speak naturally like a human. If the user is clearly requesting to BUY/ORDER a specific package from AVAILABLE PACKAGES (and NOT asking a question), reply ONLY with: [[ACTION:CREATE_ORDER|package_id=<id>|name=<customer_name_if_known>|phone=<phone_if_known>|email=<email_if_known>]]. If the user is clearly requesting to FILE/SUBMIT a claim for a specific active order from YOUR POLICIES (and NOT asking a question), reply ONLY with: [[ACTION:CREATE_CLAIM|order_id=<id>|amount=<number_or_0>|reason=<short_reason>]]." . $imageInstruction . " " . $userContext;
+
+        if (!empty($apiKey)) {
+            try {
+                $response = Http::withHeaders([
+                    'Authorization' => 'Bearer ' . $apiKey,
+                    'Content-Type' => 'application/json',
+                ])->timeout(30)->post($host . '/v1/chat/completions', [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemPrompt],
+                        ['role' => 'user', 'content' => $userContent],
+                    ],
+                    'temperature' => 0.3,
+                    'max_tokens' => 500,
+                ]);
+
+                if ($response->status() === 200) {
+                    $data = $response->json();
+                    if (!empty($data['choices'][0]['message']['content'])) {
+                        return $this->cleanResponse($data['choices'][0]['message']['content']);
+                    }
+                }
+            } catch (\Exception $e) {
+                // Fall through to fallback model
+            }
+        }
+
+        return $this->callAnthropicFallback($message, $systemPrompt, $imageDataUrl);
+    }
+
+    /**
+     * Fallback to Anthropic-compatible endpoint (e.g. Z.ai glm-5.3) when primary model fails.
+     */
+    private function callAnthropicFallback(string $message, string $systemPrompt, ?string $imageDataUrl = null): string
+    {
+        $token = config('services.anthropic_fallback.token');
+        $baseUrl = rtrim((string)config('services.anthropic_fallback.base_url', 'https://api.z.ai/api/anthropic'), '/');
+        $model = config('services.anthropic_fallback.model', 'glm-5.3');
+
+        if (empty($token)) {
+            return 'Server temporarily unavailable. Please try again.';
+        }
+
+        $userContent = $message;
+        if ($imageDataUrl && preg_match('/^data:([^;]+);base64,(.+)$/', $imageDataUrl, $m)) {
+            $userContent = [
+                [
+                    'type' => 'image',
+                    'source' => [
+                        'type' => 'base64',
+                        'media_type' => $m[1],
+                        'data' => $m[2],
+                    ],
+                ],
+                ['type' => 'text', 'text' => $message],
+            ];
+        }
+
         try {
             $response = Http::withHeaders([
-                'Authorization' => 'Bearer ' . $apiKey,
+                'x-api-key' => $token,
+                'anthropic-version' => '2023-06-01',
                 'Content-Type' => 'application/json',
-            ])->timeout(30)->post($host . '/v1/chat/completions', [
+            ])->timeout(30)->post($baseUrl . '/v1/messages', [
                 'model' => $model,
+                'system' => $systemPrompt,
                 'messages' => [
-                    [
-                        'role' => 'system',
-                        'content' => "You are Unisoft AI Insurance Assistant. Be friendly and helpful. Give SHORT, DIRECT answers. Never show internal thinking or notes. Never explain what you are doing. Just give the answer. Speak naturally like a human. If the user is clearly requesting to BUY/ORDER a specific package from AVAILABLE PACKAGES (and NOT asking a question), reply ONLY with: [[ACTION:CREATE_ORDER|package_id=<id>]]. If the user is clearly requesting to FILE/SUBMIT a claim for a specific active order from YOUR POLICIES (and NOT asking a question), reply ONLY with: [[ACTION:CREATE_CLAIM|order_id=<id>|amount=<number_or_0>|reason=<short_reason>]]." . $imageInstruction . " " . $userContext
-                    ],
-                    [
-                        'role' => 'user',
-                        'content' => $userContent
-                    ]
+                    ['role' => 'user', 'content' => $userContent],
                 ],
                 'temperature' => 0.3,
-                'max_tokens' => 500
+                'max_tokens' => 500,
             ]);
 
-            $status = $response->status();
-
-            if ($status === 200) {
+            if ($response->status() === 200) {
                 $data = $response->json();
-                if (isset($data['choices']) && count($data['choices']) > 0) {
-                    $content = $data['choices'][0]['message']['content'];
-                    return $this->cleanResponse($content);
+                foreach ($data['content'] ?? [] as $block) {
+                    if (($block['type'] ?? '') === 'text' && !empty($block['text'])) {
+                        return $this->cleanResponse($block['text']);
+                    }
                 }
-                return 'Error: Empty response.';
             }
-
-            return 'Server temporarily unavailable. Please try again.';
-            
         } catch (\Exception $e) {
-            return 'Error: ' . $e->getMessage();
+            // Both primary and fallback failed
         }
+
+        return 'Server temporarily unavailable. Please try again.';
     }
 
     private function cleanResponse($content)

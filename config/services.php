@@ -139,6 +139,12 @@ return [
         'privacy_salt' => env('MCP_PRIVACY_SALT', ''),
     ],
 
+    'anthropic_fallback' => [
+        'token' => env('FALLBACK_ANTHROPIC_AUTH_TOKEN'),
+        'base_url' => env('FALLBACK_ANTHROPIC_BASE_URL', 'https://api.z.ai/api/anthropic'),
+        'model' => env('FALLBACK_ANTHROPIC_MODEL', 'glm-5.3'),
+    ],
+
 //    'minimax' => [
 //     'api_key' => env('MCP_PROVIDER') === 'glm' 
 //         ? env('GLM_API_KEY')
