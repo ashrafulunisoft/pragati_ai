@@ -145,6 +145,12 @@ return [
         'model' => env('FALLBACK_ANTHROPIC_MODEL', 'glm-5.3'),
     ],
 
+    'ollama' => [
+        'host' => env('OLLAMA_HOST', 'http://127.0.0.1:11434'),
+        'chat_model' => env('OLLAMA_CHAT_MODEL', 'qwen3.5:4b'),
+        'ocr_model' => env('OLLAMA_OCR_MODEL', 'glm-ocr'),
+    ],
+
 //    'minimax' => [
 //     'api_key' => env('MCP_PROVIDER') === 'glm' 
 //         ? env('GLM_API_KEY')

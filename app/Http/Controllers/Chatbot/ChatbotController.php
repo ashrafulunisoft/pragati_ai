@@ -25,7 +25,7 @@ class ChatbotController extends Controller
             'image'   => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
         ]);
 
-        $message = trim((string)$request->input('message', ''));
+        $message = $this->normalizeDigits(trim((string)$request->input('message', '')));
         $user = Auth::user();
 
         if (!$user) {
@@ -107,6 +107,11 @@ class ChatbotController extends Controller
         if ($claimSummaryReply = $this->resolveClaimSummaryIntent($message, $user->id)) {
             return response()->json(['reply' => $claimSummaryReply]);
         }
+
+        // FIFTH: Available packages / premium inquiry
+        if ($packageListReply = $this->resolvePackageListIntent($message)) {
+            return response()->json(['reply' => $packageListReply]);
+        }
         } // end text-only fast paths
 
         // Build user context
@@ -159,11 +164,71 @@ class ChatbotController extends Controller
             return response()->json(['reply' => $actionReply]);
         }
 
-        if ($imageDataUrl) {
+        if ($imageDataUrl && !empty($this->lastOcrText)) {
+            session(['chatbot_last_image_info' => $this->lastOcrText]);
+        } elseif ($imageDataUrl) {
             session(['chatbot_last_image_info' => $reply]);
         }
 
         return response()->json(['reply' => $reply]);
+    }
+
+    private function normalizeDigits(string $text): string
+    {
+        return strtr($text, ['০'=>'0','১'=>'1','২'=>'2','৩'=>'3','৪'=>'4','৫'=>'5','৬'=>'6','৭'=>'7','৮'=>'8','৯'=>'9']);
+    }
+
+    /**
+     * Extract Name, Phone, Email from previous OCR image text stored in session.
+     */
+    private function extractCustomerInfoFromSession(): array
+    {
+        $info = [];
+        $raw = (string)session('chatbot_last_image_info', '');
+        if ($raw === '') {
+            return $info;
+        }
+        $norm = $this->normalizeDigits($raw);
+        if (preg_match('/(?:name|নাম)\s*[:：]\s*([^\r\n,]+)/iu', $norm, $m)) {
+            $info['name'] = trim($m[1]);
+        }
+        if (preg_match('/(?:phone|mobile|ফোন|মোবাইল)\s*(?:number|no)?\s*[:：]\s*([0-9+\-\s]{7,20})/iu', $norm, $m)) {
+            $info['phone'] = trim($m[1]);
+        } elseif (preg_match('/\b(01[3-9]\d{2}[-\s]?\d{6})\b/', $norm, $m)) {
+            $info['phone'] = trim($m[1]);
+        }
+        if (preg_match('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', $norm, $m)) {
+            $info['email'] = trim($m[0]);
+        }
+        return $info;
+    }
+
+    /**
+     * Return exact active insurance packages & premium details from MySQL.
+     */
+    private function resolvePackageListIntent(string $message): ?string
+    {
+        $hasPkgOrPrem = preg_match('/\b(package|packages|pakeg|plan|plans|premium)\b|প্যাকেজ|প্রিমিয়াম/iu', $message);
+        $isAskingList = preg_match('/\b(calculate|list|available|ki\s*ki|koto|price|cost|detail|details|show|dekhaw|dekhao)\b|কি\s*কি|কত|দাম|দেখাও/iu', $message);
+        $isBuying = preg_match('/\b(buy|purchase|order|ordar|kino|kinbo|kinte|nite|nibo|chalu)\b|কিন|নিতে|অর্ডার/iu', $message);
+
+        if (!$hasPkgOrPrem || !$isAskingList || $isBuying) {
+            return null;
+        }
+
+        $packages = InsurancePackage::where('is_active', true)->orderBy('id')->get();
+        if ($packages->isEmpty()) {
+            return 'বর্তমানে কোনো সক্রিয় প্যাকেজ নেই।';
+        }
+
+        $lines = $packages->map(function ($pkg) {
+            return "Package #{$pkg->id}: {$pkg->name}\n"
+                . "Price: ৳" . number_format((float)$pkg->price, 2)
+                . " | Coverage: ৳" . number_format((float)$pkg->coverage_amount, 2)
+                . " | Duration: {$pkg->duration_months} months";
+        })->implode("\n-----------------------------\n");
+
+        return "আমাদের সক্রিয় প্যাকেজসমূহ:\n\n{$lines}\n\nকিনতে চাইলে লিখুন: \"Package 2\" বা \"Standard Cover Plan nite cai\"";
     }
 
     /**
@@ -172,18 +237,23 @@ class ChatbotController extends Controller
      */
     private function resolvePolicyDetailsIntent(string $message, int $userId): ?string
     {
-        $hasPolicyWord = preg_match('/\b(policy|polisy|policies|order|orders|ordar)\b|পলিসি|অর্ডার/iu', $message);
+        $isLatestQuestion = preg_match('/\b(ekhon|last|latest|recent|just|kinlam|kinla)\b|এখন|সর্বশেষ/iu', $message)
+            && preg_match('/\b(konta|koyta|policy|polisy|order|package|pakeg|kinlam|kinla)\b|কোনটা|পলিসি|অর্ডার/iu', $message);
+        $hasPolicyWord = preg_match('/\b(policy|polisy|policies|order|orders|ordar)\b|পলিসি|অর্ডার/iu', $message)
+            || (preg_match('/\b(package|packages|pakeg|pkg)\b|প্যাকেজ/iu', $message)
+                && preg_match('/\b(kina|ace|ache|amar|amr|my|have|active)\b|কেনা|আছে|আমার/iu', $message));
         $hasDetailWord = preg_match('/\b(detail|details|wise|ways|status|list|all|sob|gob|show|dekhaw|dekhao|dekhte)\b|দেখাও|তালিকা|বিস্তারিত|সবগুলো/iu', $message);
-        $isCountOnly = preg_match('/\b(koyta|koita|how many|total|count)\b|কয়টা|কতটি/iu', $message)
-            && !preg_match('/\b(detail|details|wise|ways|dekhaw|dekhao)\b|বিস্তারিত/iu', $message);
+        $isCountQuestion = preg_match('/\b(koyta|koita|koto\s*golo|koto\s*gula|kotogulo|how many|total|count)\b|কয়টা|কতটি|কতগুলো/iu', $message);
 
-        if (!$hasPolicyWord || !$hasDetailWord || $isCountOnly) {
+        if (!$isLatestQuestion && (!$hasPolicyWord || (!$hasDetailWord && !$isCountQuestion))) {
             return null;
         }
 
         $query = Order::where('user_id', $userId)->with('package')->orderBy('id', 'desc');
 
-        if (preg_match('/\b(PL-\d{4}-[A-Z0-9]+)\b/i', $message, $pm)) {
+        if ($isLatestQuestion && !$hasDetailWord && !$isCountQuestion) {
+            $query->limit(1);
+        } elseif (preg_match('/\b(PL-\d{4}-[A-Z0-9]+)\b/i', $message, $pm)) {
             $query->where('policy_number', strtoupper($pm[1]));
         } elseif (preg_match('/(?:order|ordar|policy|polisy)\s*(?:no|number)?\s*[#:]?\s*(\d+)|#(\d+)/i', $message, $om)) {
             $query->where('id', (int)($om[1] ?: $om[2]));
@@ -224,10 +294,10 @@ class ChatbotController extends Controller
      */
     private function resolveClaimSummaryIntent(string $message, int $userId): ?string
     {
-        $hasClaimWord = preg_match('/\b(claim|cliam|claims|cliams)\b|ক্লেইম|দাবি/iu', $message);
-        $isSummaryQuestion = preg_match('/\b(koto|koty|kototakar|koyta|koita|how much|how many|total|remaining|balance|parbo|ace|ache|koreci|koresi|korchi|status|list)\b|কত|কয়টা|আছে|পারবো|বাকি|\?$/iu', $message);
+        $hasClaimOrCoverageWord = preg_match('/\b(claim|cliam|claims|cliams|coverage|balance)\b|ক্লেইম|দাবি|কভারেজ|ব্যালেন্স/iu', $message);
+        $isSummaryQuestion = preg_match('/\b(koto|koty|kototakar|koyta|koita|koto\s*golo|koto\s*gula|how much|how many|total|remaining|balance|parbo|ace|ache|koreci|koresi|korchi|status|list)\b|কত|কয়টা|আছে|পারবো|বাকি|\?$/iu', $message);
 
-        if (!$hasClaimWord || !$isSummaryQuestion) {
+        if (!$hasClaimOrCoverageWord || !$isSummaryQuestion) {
             return null;
         }
 
@@ -270,7 +340,7 @@ class ChatbotController extends Controller
     private function resolveClaimIntent(string $message, int $userId): ?string
     {
         $hasClaimWord = preg_match('/\b(claim|cliam|claims|cliams)\b|ক্লেইম|দাবি/iu', $message);
-        $hasActionWord = preg_match('/\b(file|create|submit|make|apply|request|add|new|open|koro|korbo|korte|chai|cai|dao|dibo)\b|করো|করতে|চাই|দাও|জমা/iu', $message);
+        $hasActionWord = preg_match('/\b(file|create|submit|make|apply|request|add|new|open|koro|kore|korbo|korte|koren|korun|chai|cai|dao|daw|deo|dibo)\b|করো|করতে|চাই|দাও|জমা/iu', $message);
 
         if (!$hasClaimWord || !$hasActionWord) {
             return null;
@@ -331,20 +401,22 @@ class ChatbotController extends Controller
      */
     private function resolveOrderIntent(string $message, int $userId): ?string
     {
-        if (preg_match('/(?:package|pakeg|pkg|pack|plan|policy|polisy|প্যাকেজ|পলিসি)\s*(?:number|no|#|:)?\s*(\d+)/iu', $message, $matches)
-            || preg_match('/(?:buy|purchase|order|ordar|get|take|nite|nibo|kinbo|kinte|chalu|কিনতে|নিতে|অর্ডার)\s+(?:a\s+|the\s+)?(?:package|pakeg|pkg|pack|plan|policy|polisy|প্যাকেজ|পলিসি)?\s*(?:#|no|number)?\s*(\d+)/iu', $message, $matches)) {
-            session()->forget('chatbot_pending');
-            return $this->createOrder($userId, (int)$matches[1]);
-        }
-
-        // Skip status/verification questions ("amr order kora hoyce ?")
-        if (preg_match('/\b(hoyce|hoise|status|ache|complete|parbo)\b|হয়েছে|আছে|কিনা|\?$/iu', $message)) {
+        // Skip status/detail/verification questions ("amr order kora hoyce ?", "Order #25 er details dekhaw")
+        if (preg_match('/\b(hoyce|hoise|status|ache|ace|complete|parbo|detail|details|wise|ways|dekhaw|dekhao|dekhte|show|list)\b|হয়েছে|আছে|কিনা|বিস্তারিত|দেখাও|\?$/iu', $message)) {
             return null;
         }
 
+        $customerInfo = $this->extractCustomerInfoFromSession();
+
+        if (preg_match('/(?:package|pakeg|pkg|pack|plan|policy|polisy|প্যাকেজ|পলিসি)\s*(?:number|no|#|:)?\s*(\d+)/iu', $message, $matches)
+            || preg_match('/(?:buy|purchase|order|ordar|get|take|kino|kinun|nite|nibo|kinbo|kinte|chalu|কিনতে|নিতে|অর্ডার)\s+(?:a\s+|the\s+)?(?:package|pakeg|pkg|pack|plan|policy|polisy|প্যাকেজ|পলিসি)?\s*(?:#|no|number)?\s*(\d+)/iu', $message, $matches)) {
+            session()->forget(['chatbot_pending', 'chatbot_last_image_info']);
+            return $this->createOrder($userId, (int)$matches[1], $customerInfo);
+        }
+
         $hasBuyIntent = preg_match('/\b(?:want|need|like)\s+(?:to\s+)?(?:buy|purchase|get|order|ordar|take)\b/i', $message)
-            || preg_match('/(?:buy|purchase|order|ordar|get|take|package|pakeg|plan|policy|polisy|প্যাকেজ|পলিসি).*(?:nite|nibo|kinbo|kinte|chai|cai|chay|koro|korbo|chalu|নিতে|কিনতে|চাই|করো)/iu', $message)
-            || preg_match('/(?:nite|nibo|kinbo|kinte|নিতে|কিনতে)\s+(?:chai|cai|chay|চাই)/iu', $message);
+            || preg_match('/(?:buy|purchase|order|ordar|get|take|package|pakeg|plan|policy|polisy|প্যাকেজ|পলিসি).*(?:kino|kinun|nite|nibo|kinbo|kinte|chai|cai|chay|koro|kore|korbo|chalu|daw|dao|নিতে|কিনতে|কিনো|চাই|করো)/iu', $message)
+            || preg_match('/(?:kino|kinun|nite|nibo|kinbo|kinte|নিতে|কিনতে|কিনো)\s*(?:chai|cai|chay|চাই)?/iu', $message);
 
         if (!$hasBuyIntent) {
             return null;
@@ -354,9 +426,15 @@ class ChatbotController extends Controller
 
         foreach ($packages as $pkg) {
             if (stripos($message, $pkg->name) !== false) {
-                session()->forget('chatbot_pending');
-                return $this->createOrder($userId, $pkg->id);
+                session()->forget(['chatbot_pending', 'chatbot_last_image_info']);
+                return $this->createOrder($userId, $pkg->id, $customerInfo);
             }
+        }
+
+        // If only 1 active package exists and user gave a direct order/buy intent (e.g. "ami eta kinte cai", "eta diye arekti policy kino"), create it directly
+        if ($packages->count() === 1 && preg_match('/\b(kino|kinun|kinte|kinbo|nite|nibo|koro|kore|daw|dao|chalu|buy|order|purchase|eta|this)\b|কিনো|কিনতে|নিতে|করো|দাও/iu', $message)) {
+            session()->forget(['chatbot_pending', 'chatbot_last_image_info']);
+            return $this->createOrder($userId, $packages->first()->id, $customerInfo);
         }
 
         session(['chatbot_pending' => 'order']);
@@ -540,10 +618,6 @@ Your claim has been submitted for review. We will contact you within 2-3 busines
         $apiKey = config('services.minimax.api_key');
         $host = config('services.minimax.host', 'https://api.minimax.io');
         $model = config('services.minimax.model', 'MiniMax-M2.1');
-        
-        if (empty($apiKey)) {
-            return 'Error: MiniMax API key not configured.';
-        }
 
         $userContent = $imageDataUrl
             ? [
@@ -558,6 +632,12 @@ Your claim has been submitted for review. We will contact you within 2-3 busines
 
         $systemPrompt = "You are Unisoft AI Insurance Assistant. Be friendly and helpful. Give SHORT, DIRECT answers. Never show internal thinking or notes. Never explain what you are doing. Just give the answer. Speak naturally like a human. If the user is clearly requesting to BUY/ORDER a specific package from AVAILABLE PACKAGES (and NOT asking a question), reply ONLY with: [[ACTION:CREATE_ORDER|package_id=<id>|name=<customer_name_if_known>|phone=<phone_if_known>|email=<email_if_known>]]. If the user is clearly requesting to FILE/SUBMIT a claim for a specific active order from YOUR POLICIES (and NOT asking a question), reply ONLY with: [[ACTION:CREATE_CLAIM|order_id=<id>|amount=<number_or_0>|reason=<short_reason>]]." . $imageInstruction . " " . $userContext;
 
+        // Tier 1 (Primary): Local Ollama (glm-ocr for images + qwen3.5:4b for chat/reasoning)
+        if ($ollamaReply = $this->callOllamaFallback($message, $systemPrompt, $imageDataUrl)) {
+            return $ollamaReply;
+        }
+
+        // Tier 2 (Fallback 1): Google Gemini
         if (!empty($apiKey)) {
             try {
                 $response = Http::withHeaders([
@@ -580,39 +660,29 @@ Your claim has been submitted for review. We will contact you within 2-3 busines
                     }
                 }
             } catch (\Exception $e) {
-                // Fall through to fallback model
+                // Fall through to Tier 3
             }
         }
 
-        return $this->callAnthropicFallback($message, $systemPrompt, $imageDataUrl);
+        // Tier 3 (Fallback 2): Z.ai glm-5.3 (text-only)
+        if (!$imageDataUrl && ($anthropicReply = $this->callAnthropicFallback($message, $systemPrompt)) !== null) {
+            return $anthropicReply;
+        }
+
+        return 'Server temporarily unavailable. Please try again.';
     }
 
     /**
      * Fallback to Anthropic-compatible endpoint (e.g. Z.ai glm-5.3) when primary model fails.
      */
-    private function callAnthropicFallback(string $message, string $systemPrompt, ?string $imageDataUrl = null): string
+    private function callAnthropicFallback(string $message, string $systemPrompt): ?string
     {
         $token = config('services.anthropic_fallback.token');
         $baseUrl = rtrim((string)config('services.anthropic_fallback.base_url', 'https://api.z.ai/api/anthropic'), '/');
         $model = config('services.anthropic_fallback.model', 'glm-5.3');
 
         if (empty($token)) {
-            return 'Server temporarily unavailable. Please try again.';
-        }
-
-        $userContent = $message;
-        if ($imageDataUrl && preg_match('/^data:([^;]+);base64,(.+)$/', $imageDataUrl, $m)) {
-            $userContent = [
-                [
-                    'type' => 'image',
-                    'source' => [
-                        'type' => 'base64',
-                        'media_type' => $m[1],
-                        'data' => $m[2],
-                    ],
-                ],
-                ['type' => 'text', 'text' => $message],
-            ];
+            return null;
         }
 
         try {
@@ -624,7 +694,7 @@ Your claim has been submitted for review. We will contact you within 2-3 busines
                 'model' => $model,
                 'system' => $systemPrompt,
                 'messages' => [
-                    ['role' => 'user', 'content' => $userContent],
+                    ['role' => 'user', 'content' => $message],
                 ],
                 'temperature' => 0.3,
                 'max_tokens' => 500,
@@ -639,10 +709,78 @@ Your claim has been submitted for review. We will contact you within 2-3 busines
                 }
             }
         } catch (\Exception $e) {
-            // Both primary and fallback failed
+            // Fall through to local Ollama fallback
         }
 
-        return 'Server temporarily unavailable. Please try again.';
+        return null;
+    }
+
+    private ?string $lastOcrText = null;
+
+    /**
+     * Tier 3 local fallback using Ollama: glm-ocr for image text extraction + qwen3.5:4b for chat/actions.
+     */
+    private function callOllamaFallback(string $message, string $systemPrompt, ?string $imageDataUrl = null): ?string
+    {
+        $host = rtrim((string)config('services.ollama.host', 'http://127.0.0.1:11434'), '/');
+        $chatModel = config('services.ollama.chat_model', 'qwen3.5:4b');
+        $ocrModel = config('services.ollama.ocr_model', 'glm-ocr');
+
+        $userPrompt = $message;
+        $this->lastOcrText = null;
+
+        if ($imageDataUrl && preg_match('/^data:[^;]+;base64,(.+)$/', $imageDataUrl, $m)) {
+            try {
+                $ocrRes = Http::timeout(60)->post($host . '/api/chat', [
+                    'model' => $ocrModel,
+                    'messages' => [[
+                        'role' => 'user',
+                        'content' => 'Text Recognition: Transcribe every single line, word, and digit from this image verbatim, including handwritten phone numbers, names, emails, policy numbers, and amounts.',
+                        'images' => [$m[1]],
+                    ]],
+                    'stream' => false,
+                    'keep_alive' => -1,
+                ]);
+
+                if ($ocrRes->status() === 200) {
+                    $ocrText = trim((string)($ocrRes->json()['message']['content'] ?? ''));
+                    if ($ocrText !== '') {
+                        $this->lastOcrText = $ocrText;
+                        $userPrompt = "Extracted text from uploaded image (include all extracted fields like Name, Phone, Email, Amount when answering):\n{$ocrText}\n\nUser request: {$message}";
+                    }
+                }
+            } catch (\Exception $e) {
+                return null;
+            }
+        }
+
+        try {
+            $chatRes = Http::timeout(90)->post($host . '/api/chat', [
+                'model' => $chatModel,
+                'messages' => [
+                    ['role' => 'system', 'content' => $systemPrompt],
+                    ['role' => 'user', 'content' => $userPrompt],
+                ],
+                'stream' => false,
+                'think' => false,
+                'keep_alive' => -1,
+                'options' => [
+                    'temperature' => 0.3,
+                    'num_predict' => 500,
+                ],
+            ]);
+
+            if ($chatRes->status() === 200) {
+                $content = trim((string)($chatRes->json()['message']['content'] ?? ''));
+                if ($content !== '') {
+                    return $this->cleanResponse($content);
+                }
+            }
+        } catch (\Exception $e) {
+            // All 3 tiers failed
+        }
+
+        return null;
     }
 
     private function cleanResponse($content)
