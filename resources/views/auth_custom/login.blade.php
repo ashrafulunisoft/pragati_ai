@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Login - Pragati Life Insurance</title>
+    <title>Login - Unisoft AI</title>
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Google Fonts: Inter -->
@@ -250,15 +250,23 @@
         {{-- <div class="logo-vms">
             <i class="fas fa-university"></i>
         </div> --}}
-        <div class="text-center gap-3 mb-3 ">
-                <img class="bg-white " src="{{ asset('vms/logo/pragatiLogo.png') }}" style="height: 80px; width: 150px; border-radius:10px;" alt="Pragati Life Insurance Logo">
+        <div class="d-flex justify-content-center mb-3">
+            <div class="d-inline-flex align-items-center gap-3 bg-white px-4 py-2 shadow-sm" style="height: 68px; border-radius: 12px;">
+                <div class="d-flex align-items-center justify-content-center rounded-3" style="width: 42px; height: 42px; background: linear-gradient(135deg, #064e3b, #10b981); color: #fff;">
+                    <i class="fas fa-shield-halved fs-5"></i>
+                </div>
+                <div class="text-start lh-sm">
+                    <div class="fw-bold" style="color: #064e3b; font-size: 1.15rem; letter-spacing: 0.3px;">Unisoft AI</div>
+                    <div class="text-muted" style="font-size: 0.65rem; letter-spacing: 1px; font-weight: 700;">INSURANCE PORTAL</div>
+                </div>
+            </div>
         </div>
 
 
         <!-- Header -->
         <div class="text-center mb-4">
             <h2 class="fw-800 text-white mb-2" style="letter-spacing: -1px;">Please Sign In</h2>
-            <p class="text-white-50 mb-0" style="font-size: 0.9rem;">Welcome back to Pragati Life Insurance</p>
+            <p class="text-white-50 mb-0" style="font-size: 0.9rem;">Welcome back to Unisoft AI</p>
         </div>
 
         <!-- Validation Errors -->

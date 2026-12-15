@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'UCB Bank - VMS Professional Dashboard')</title>
+    <title>@yield('title', 'Unisoft - VMS Professional Dashboard')</title>
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Google Fonts: Inter -->
@@ -511,7 +511,7 @@
     <div class="mobile-top-nav">
         <div class="d-flex align-items-center gap-2">
             <div class="logo-vms">V</div>
-            <h6 class="mb-0 fw-800 text-white">UCB BANK</h6>
+            <h6 class="mb-0 fw-800 text-white">UNISOFT</h6>
         </div>
         <button class="btn text-white p-0" onclick="toggleSidebar()">
             <i class="fas fa-bars fs-4"></i>
@@ -524,8 +524,14 @@
     <div id="page-admin-dashboard" class="vms-page">
         <!-- Sidebar -->
         <div class="sidebar" id="sidebar">
-            <div class="d-flex align-items-center gap-3 mb-3 ">
-                <img class="bg-white " src="{{ asset('vms/logo/ucb-bank-logo-bg_removed.png') }}" style="height: 80px; width: 100vh; border-radius:10px;" alt="UCB Bank Logo">
+            <div class="d-flex align-items-center gap-3 mb-3 bg-white px-3 py-2 w-100 shadow-sm" style="height: 68px; border-radius: 10px;">
+                <div class="d-flex align-items-center justify-content-center rounded-3 flex-shrink-0" style="width: 40px; height: 40px; background: linear-gradient(135deg, #1d4ed8, #4f46e5); color: #fff;">
+                    <i class="fas fa-shield-halved fs-5"></i>
+                </div>
+                <div class="lh-sm">
+                    <div class="fw-bold" style="color: #0f172a; font-size: 1.15rem; letter-spacing: 0.4px;">Unisoft</div>
+                    <div class="text-muted" style="font-size: 0.65rem; letter-spacing: 1px; font-weight: 700;">ADMIN PORTAL</div>
+                </div>
             </div>
 
             <nav>

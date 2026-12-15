@@ -207,7 +207,7 @@
         </div> --}}
       </div>
       <div class="d-flex gap-3 pe-2 ">
-        <a href="{{ route('dashboard') }}" class="glass-button text-black"><i class="fas fa-home text-black"></i>  Dashboard</a>
+        <a href="{{ auth()->user()?->hasRole('admin') ? route('admin.dashboard') : route('dashboard') }}" class="glass-button text-black"><i class="fas fa-home text-black"></i>  Dashboard</a>
         {{-- <a href="#" class="glass-button d-none d-md-flex"><i class="fas fa-user-circle"></i> Login</a> --}}
       </div>
     </header>

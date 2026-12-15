@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 
-@section('title', 'Admin Dashboard - UCB Bank')
+@section('title', 'Admin Dashboard - Unisoft')
 
 @section('content')
     <!-- Header -->
