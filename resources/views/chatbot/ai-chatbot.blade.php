@@ -192,8 +192,14 @@
     <!-- Header -->
     <header class="glass-card mt-3 mb-4 p-3 d-flex justify-content-between align-items-center">
       <div class="d-flex align-items-center gap-3 ps-2">
-       <div class="text-center gap-3 mb-1 ">
-                <img class="bg-white " src="{{ asset('vms/logo/pragatiLogo.png') }}" style="height: 70px; width: 150px; border-radius:10px;" alt="UCB Bank Logo">
+       <div class="d-flex align-items-center gap-3 bg-white px-3 py-2 shadow-sm" style="height: 60px; border-radius: 12px;">
+                <div class="d-flex align-items-center justify-content-center rounded-3" style="width: 38px; height: 38px; background: linear-gradient(135deg, #064e3b, #10b981); color: #fff;">
+                  <i class="fas fa-shield-halved fs-5"></i>
+                </div>
+                <div class="text-start lh-sm">
+                  <div class="fw-bold" style="color: #064e3b; font-size: 1.05rem; letter-spacing: 0.3px;">Unisoft AI</div>
+                  <div class="text-muted" style="font-size: 0.65rem; letter-spacing: 1px; font-weight: 600;">INSURANCE ASSISTANT</div>
+                </div>
         </div>
         {{-- <div>
           <h5 class="mb-0 fw-bold">Pragati Life</h5>
