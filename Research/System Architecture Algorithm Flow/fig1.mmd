@@ -1,60 +1,61 @@
 flowchart LR
-    subgraph CL["Client"]
-        U["User / Attacker<br/>(login attempt)"]
+    subgraph CL["Client & Boundary"]
+        U["User / Attacker<br/>POST /login"]
     end
 
-    subgraph APP["Laravel Application (HySA-MCP)"]
-        MW["McpMaliciousLoginMiddleware<br/>Layer 1 — Rule Engine<br/>(sanitize, early block-exit, gate)"]
-        SVC["McpSecurityService<br/>Layer 2 — Fusion F1–F5<br/>max(S_rule, S_AI) + degraded policy"]
-        CH["ChallengeService<br/>single-use CAPTCHA / OTP<br/>(HTTP 428)"]
-        LC["LoginController<br/>Auth + atomic counter update<br/>+ NAT success-set"]
-        PS["PrivacyService<br/>HMAC pseudonymization<br/>(outbound boundary)"]
+    subgraph MWL["1. Pre-Auth Middleware & Gate"]
+        MW["McpMaliciousLoginMiddleware<br/>(Sanitize, Early-Exit, Gate)"]
+        SC["Deterministic Rule Scoring<br/>S_rule (ip, email weights)"]
+        PS["PrivacyService<br/>HMAC email + /24 IP"]
     end
 
-    subgraph MCPL["MCP Integration Layer (driver switch)"]
+    subgraph MCPL["2. MCP Transport & LLM"]
         DX["direct driver<br/>chat/completions"]
-        MCPS["MCP Server /api/mcp<br/>JSON-RPC 2.0, Bearer, 2025-06-18"]
-        TOOL["analyze_login_risk tool<br/>JSON-Schema input"]
+        MCPS["MCP Server /api/mcp<br/>JSON-RPC 2.0 + Bearer"]
+        TOOL["analyze_login_risk<br/>JSON-Schema"]
+        LLM["External LLM<br/>Gemini 3.1 Flash-Lite"]
     end
 
-    subgraph LLM["Upstream LLM (substitutable)"]
-        MM["Gemini gemini-3.1-flash-lite<br/>(previously MiniMax-M2.1)"]
+    subgraph FUS["3. Bounded Fusion & Degraded Policy"]
+        VAL{"Valid AI<br/>JSON?"}
+        FUSE["Fusion Engine (F1–F5b)<br/>S = max(S_rule, clamp(S_AI,0,100))"]
+        DEG["Degraded Branch (AI Down)<br/>≥80 → 403 · 50–79 → N-strike:<br/>strikes 1–2 monitored allow; strike 3 → 429 + 900s block<br/>(subsequent requests → 403 early-exit) · <50 → monitored allow"]
     end
 
-    subgraph DB["Redis (fixed 15-min window, atomic Lua)"]
-        IPK["attack:login:ip"]
-        EK["attack:login:email"]
-        BK["blocked:ip / blocked:email<br/>(NAT-scoped, 3600s)"]
-        SS["success:emails:ip<br/>(shared-NAT evidence)"]
-        CB["blocked:accounts:ip<br/>(abuse circuit breaker)"]
-        DG["mcp:degraded:ip<br/>(N-strike)"]
+    subgraph ENF["4. NAT-Aware Enforcement & Challenges"]
+        BR["Branches:<br/>F1/F2→403 | F3/F4→OTP | F5→CAPTCHA | F5b→Monitor"]
+        NAT["NAT-Aware Scope + Circuit Breaker<br/>SCARD≥3→email block; ≥5 accts/25 att→IP quarantine"]
+        CH["ChallengeService (HTTP 428 terminal)<br/>Single-use OTP/CAPTCHA (limit 10/IP → 429)"]
     end
 
-    subgraph NT["Notification"]
-        EV["McpAttackDetected event<br/>email alert"]
+    subgraph CTRL["5. Post-Credential Controller"]
+        LC["LoginController::login()<br/>Auth::attempt()"]
     end
 
-    U -->|"POST /login"| MW
-    MW -->|"1. blocked? (zero AI cost)"| BK
-    MW -->|"2. read counters"| IPK
-    MW -->|"2. read counters"| EK
-    MW -->|"3. ip>=5 OR email>=3, analyzeLogin()"| SVC
-    SVC -->|"4. pseudonymised context"| PS
-    PS --> DX
-    PS -->|"tools/call"| MCPS
-    MCPS --> TOOL
-    TOOL --> MM
-    DX --> MM
-    MM -->|"JSON verdict"| SVC
-    SVC -->|"5. MALICIOUS / S>=80, blockIp()"| MW
-    MW -->|"scoped by NAT evidence"| BK
-    MW -->|"SCARD >= 3 ?"| SS
-    MW -->|">=5 blocked accts, quarantine"| CB
-    MW -->|"AI-down 50-79, strikes"| DG
-    MW -->|"6. captcha/otp, 428"| CH
-    CH -->|"solve, verify, pass"| MW
-    MW -->|"block, alert"| EV
-    MW -->|"7. SAFE / solved, next()"| LC
-    LC -->|"fail, INCR (Lua)"| IPK
-    LC -->|"fail, INCR"| EK
-    LC -->|"success, SADD + reset"| SS
+    subgraph DB["6. Redis Store (Fixed 900s TTL, Atomic Lua)"]
+        RD_R["Middleware Reads:<br/>blocked:ip/email, attack:login:ip/email"]
+        RD_W["Controller Writes:<br/>Fail→Atomic INCR | Success→Guarded Reset + SADD"]
+        CB["NAT & Breaker State:<br/>success:emails:ip, blocked:accounts:ip, mcp:degraded:ip"]
+    end
+
+    U --> MW
+    MW -->|"Read"| RD_R
+    MW -->|"Blocked→403 | Below thr→Pass"| LC
+    MW -->|"ip≥5 OR email≥3"| SC
+    SC --> PS
+    PS --> DX & MCPS
+    MCPS --> TOOL --> LLM
+    DX --> LLM
+    LLM --> VAL
+    VAL -->|"Yes"| FUSE
+    VAL -->|"No / Timeout"| DEG
+    FUSE --> BR
+    BR -->|"F1/F2 (403)"| NAT
+    BR -->|"F3/F4/F5 (Step-up)"| CH
+    BR -->|"F5b (SAFE!=Allow)"| LC
+    CH -->|"Unsolved/Absent→428 (or 429)"| U
+    CH -->|"Verified Single-Use"| LC
+    DEG -->|"≥80 or 3rd strike"| NAT
+    DEG -->|"Low / Strike < 3"| LC
+    NAT --> CB
+    LC -->|"Post-Auth Update"| RD_W

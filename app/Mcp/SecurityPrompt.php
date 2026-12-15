@@ -40,7 +40,7 @@ class SecurityPrompt
         return <<<PROMPT
 Analyse the login attempt described below and respond ONLY with this JSON object:
 {
-  "decision": "SAFE or MALICIOUS",
+  "decision": "SAFE, SUSPICIOUS, or MALICIOUS",
   "attack_type": "brute_force | credential_stuffing | bot_attack | dos | normal_user",
   "risk_score": 0-100,
   "confidence": 0-1,

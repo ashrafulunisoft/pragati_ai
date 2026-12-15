@@ -59,7 +59,11 @@ class McpMaliciousLoginMiddleware
                 'error' => 'AI Security System: Access blocked due to detected attack activity. Try again later.'
             ], 403)
                 ->header('X-Mcp-Decision', 'MALICIOUS')
-                ->header('X-Mcp-Enforcement', 'BLOCKED');
+                ->header('X-Mcp-Enforcement', 'BLOCKED')
+                ->header('X-Mcp-Model-Called', '0')
+                ->header('X-Mcp-Raw-Ai-Decision', 'NONE')
+                ->header('X-Mcp-Parse-Status', 'not_called')
+                ->header('X-Mcp-Fused-Decision', 'EARLY_BLOCK');
         }
 
         // Analysis trigger thresholds are configurable (M8: LOGIN_ATTEMPT_THRESHOLD_*)
@@ -99,11 +103,11 @@ class McpMaliciousLoginMiddleware
             if ($shouldBlock) {
                 $this->blockIp($ip, (int) config('services.minimax.block_ttl', 3600), $blockReason, $email, $mcp, $ipAttempts, $emailAttempts);
 
-                return response()->json([
+                return $this->withTelemetry(response()->json([
                     'error' => 'AI Security System: ' . $blockReason . '. Access blocked for 1 hour.'
                 ], 403)
                     ->header('X-Mcp-Decision', 'MALICIOUS')
-                    ->header('X-Mcp-Enforcement', 'BLOCKED');
+                    ->header('X-Mcp-Enforcement', 'BLOCKED'), $mcp);
             }
 
             /*
@@ -123,12 +127,13 @@ class McpMaliciousLoginMiddleware
                     $reason = "AI analysis unavailable; repeated medium-risk activity (strike {$strikes}/{$threshold})";
                     $this->blockIp($ip, $blockTtl, $reason, $email, $mcp, $ipAttempts, $emailAttempts);
 
-                    return response()->json([
+                    return $this->withTelemetry(response()->json([
                         'error' => 'Security system operating in heightened-security mode (AI analysis unavailable). '
                                  . 'Access temporarily restricted. Try again later.'
                     ], 429)
                         ->header('X-Mcp-Decision', 'SUSPICIOUS')
-                        ->header('X-Mcp-Enforcement', 'THROTTLED');
+                        ->header('X-Mcp-Enforcement', 'THROTTLED')
+                        ->header('X-Mcp-429-Reason', 'degraded_n_strike'), $mcp);
                 }
 
                 Log::warning('[MCP Middleware] Degraded-security mode: AI unavailable, medium risk allowed with monitoring', [
@@ -142,7 +147,7 @@ class McpMaliciousLoginMiddleware
                 $response = $next($request);
                 $response->headers->set('X-Mcp-Decision', 'SUSPICIOUS');
                 $response->headers->set('X-Mcp-Enforcement', 'ALLOWED');
-                return $response;
+                return $this->withTelemetry($response, $mcp);
             }
 
             /*
@@ -155,7 +160,7 @@ class McpMaliciousLoginMiddleware
              * challenge response passes through.
              */
             if (config('services.minimax.challenge_enabled', true)
-                && $mcp['ai_available']
+                && ($mcp['ai_available'] || ($mcp['source'] ?? '') === 'deterministic_hybrid')
                 && in_array($mcp['recommended_action'] ?? '', ['captcha', 'otp'], true)) {
 
                 $type = $mcp['recommended_action'];
@@ -172,23 +177,24 @@ class McpMaliciousLoginMiddleware
                     $response = $next($request);
                     $response->headers->set('X-Mcp-Decision', 'SUSPICIOUS');
                     $response->headers->set('X-Mcp-Enforcement', 'CHALLENGE_SOLVED');
-                    return $response;
+                    return $this->withTelemetry($response, $mcp);
                 }
 
                 // Challenge-issue rate limit (prevents challenge-flooding DoS)
                 $maxPerIp = (int) config('services.minimax.challenge_max_per_ip', 10);
                 $issued   = SecurityStore::incrWithTtl("challenge:issued:ip:$ip", 900);
                 if ($issued > $maxPerIp) {
-                    return response()->json([
+                    return $this->withTelemetry(response()->json([
                         'error' => 'Too many verification challenges requested. Try again later.'
                     ], 429)
                         ->header('X-Mcp-Decision', 'MALICIOUS')
-                        ->header('X-Mcp-Enforcement', 'THROTTLED');
+                        ->header('X-Mcp-Enforcement', 'THROTTLED')
+                        ->header('X-Mcp-429-Reason', 'challenge_issuance_limit'), $mcp);
                 }
 
                 $challenge = ChallengeService::issue($type, $ip, $email);
 
-                return response()->json([
+                return $this->withTelemetry(response()->json([
                     'error'            => 'Security verification required before continuing.',
                     'required_action'  => $type,
                     'challenge'        => $challenge,
@@ -199,7 +205,7 @@ class McpMaliciousLoginMiddleware
                         : []
                 ), 428)
                     ->header('X-Mcp-Decision', 'SUSPICIOUS')
-                    ->header('X-Mcp-Enforcement', 'CHALLENGED');
+                    ->header('X-Mcp-Enforcement', 'CHALLENGED'), $mcp);
             }
         }
 
@@ -209,6 +215,20 @@ class McpMaliciousLoginMiddleware
             $response->headers->set('X-Mcp-Decision', $decision);
             $response->headers->set('X-Mcp-Enforcement', 'ALLOWED');
         }
+
+        return $this->withTelemetry($response, $mcp ?? null);
+    }
+
+    /**
+     * Attach independent pre-enforcement verdict telemetry (M01 / Comment 5).
+     */
+    private function withTelemetry($response, ?array $mcp, string $defaultFused = 'SUB_THRESHOLD')
+    {
+        $modelCalled = $mcp !== null && ($mcp['model_called'] ?? true);
+        $response->headers->set('X-Mcp-Model-Called', $modelCalled ? '1' : '0');
+        $response->headers->set('X-Mcp-Raw-Ai-Decision', $modelCalled ? ($mcp['ai_decision'] ?? 'NONE') : 'NONE');
+        $response->headers->set('X-Mcp-Parse-Status', $modelCalled ? ($mcp['parse_status'] ?? 'unknown') : 'not_called');
+        $response->headers->set('X-Mcp-Fused-Decision', $mcp['decision'] ?? $defaultFused);
 
         return $response;
     }

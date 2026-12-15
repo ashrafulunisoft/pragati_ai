@@ -5,18 +5,28 @@
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{multirow}
+\usepackage{array}
 \usepackage{url}
 \usepackage{hyperref}
 \usepackage{xcolor}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
+\sloppy
+\usepackage{listings}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible
+}
 
 \journalname{International Journal of Information Security}
 
 \begin{document}
 
-\title{HySA-MCP: A Hybrid AI-Driven Secure Authentication Framework with Model Context Protocol (MCP) Integration}
-\titlerunning{HySA-MCP: Hybrid AI-Driven Authentication}
+\title{HySA-MCP: A Fault-Tolerant Hybrid Authentication Framework with Model Context Protocol (MCP) Integration}
+\titlerunning{HySA-MCP: Fault-Tolerant Hybrid Authentication}
 
 \author{Md. Ashraful Momen \and Md. Nazmus Sajid \and Saifur Rahaman}
 \authorrunning{Momen, Sajid, and Rahaman}
@@ -40,59 +50,355 @@ Department of Computer Science, City University of Hong Kong (CityUHK), Hong Kon
 \maketitle
 
 \begin{abstract}
-Modern web enterprise applications are increasingly vulnerable to distributed brute-force, automated credential stuffing, and bot-driven attacks. Traditional rate limiters lack contextual intelligence, frequently misidentifying legitimate traffic while proving brittle against below-threshold rotation. We propose HySA-MCP, a hybrid authentication architecture combining Redis in-memory tracking with streamable Model Context Protocol (MCP) Large Language Model analysis (validated live using Google Gemini gemini-3.1-flash-lite) and an interpretable rule-based risk floor. In empirical evaluations across identical 259-event traces, HySA-MCP achieved 70.79\% $\pm$ 8.77\% recall across five live random seeds at 0\% false positives across 232 pooled legitimate negative sessions (a 6.4$\times$ improvement over native Laravel throttling at 11.11\%). Sub-threshold fast-path authentication executes with a median latency of 1.38~ms. When upstream outages occur, a tiered degraded policy enforces fail-closed blocking while bounding retry amplification to 2.00$\times$. Furthermore, an automated Abuse Circuit Breaker limits adversary exploration to at most five victim accounts, eliminating collateral damage in shared NAT topologies.
+Modern web applications face distributed brute-force, automated credential stuffing, and low-rate rotation attacks that evade static per-tuple rate limiters. We present \textbf{HySA-MCP}, a fault-tolerant hybrid authentication middleware for stateless PHP/Laravel backends that composes (i) microsecond Redis fast-path filtering with atomic fixed-window set-level TTL counters, (ii) a monotonic deterministic rule floor ($\max(S_{\text{rule}}, S_{\text{AI}})$) with terminal HTTP~428 cryptographic step-up challenges, (iii) a NAT-aware shared-IP relaxation guarded by an automated abuse circuit breaker, (iv) a tiered degraded failover policy, and (v) an optional, model-agnostic Model Context Protocol (MCP) JSON-RPC~2.0 escalation contract validated live with Google Gemini (\texttt{gemini-3.1-flash-lite}). Across matched 186-event traces ($137$ attacks, $49$ legitimate), our LLM-free \texttt{deterministic\_hybrid} baseline achieves $79.56\%$ recall ($109/137$, $2.72\text{ ms}$ mean, $367.2\text{ req/s}$) without hard lockouts ($0$ HTTP~403), while full HySA-MCP with live Gemini achieves $70.79\% \pm 8.77\%$ five-seed recall (pooled $464/655$, $\text{MCC} = 0.6233$, 2,000-sample Bootstrap 95\% CI $[0.5858, 0.6621]$) at $0.00\%$ false positives across $232$ pooled legitimate sessions (Wilson 95\% CI $[0.00\%, 1.63\%]$; Rule-of-Three upper bound $1.29\%$), a $4.2\times$ mean recall gain ($70.79\%$ vs.\ $16.79\%$ native Laravel throttling; $4.13\times$ on the single instrumented \texttt{seed=42} trace at $69.34\%$). Sub-threshold fast-path requests execute at $1.38\text{ ms}$ median latency ($C=1$) and $2.16\text{ ms}$ ($C=100$), post-block floods drop in $\le 2.18\text{ ms}$ with zero AI calls, retry amplification is bounded at $2.00\times$, and empirical Redis~7 memory across $17,000$ live keys is $2.011\text{ MB}$ ($\approx 124\text{ bytes/key}$). We transparently quantify live LLM/MCP bottlenecks ($1,652.60\text{ ms}$ mean latency, $39.08\%$ MCP free-tier rate-limit errors) and enterprise NAT quarantine trade-offs ($38.46\%$ co-worker denial during 900~s quarantine with $100\%$ post-TTL recovery).
 
-\keywords{MCP Security \and AI-Driven Authentication \and Explainable Risk Scoring \and Brute-Force Prevention \and Credential Stuffing \and Model Context Protocol}
+\keywords{MCP Security \and Hybrid Authentication \and Bounded Decision Fusion \and Brute-Force Prevention \and Credential Stuffing \and Model Context Protocol}
 \end{abstract}
 
 \section{Introduction}
-Laravel powers over 1.5 million websites worldwide and holds a 64\% market share among PHP developers. However, static rate limiting is fundamentally limited in handling modern distributed attacks...
+\label{sec:intro}
+Web authentication endpoints remain primary targets for automated credential stuffing and distributed brute-force campaigns~\cite{owasp2021auth}. Widely deployed server-side frameworks such as PHP and Laravel~\cite{jetbrains2025php} rely by default on static per-IP or per-email rate limiters that fail against distributed rotation (where each IP--email tuple remains below threshold) and offer no graded recovery for anomalous legitimate users. Conversely, routing every login request through an external Large Language Model (LLM) introduces multi-second latency, API quota exhaustion, and prompt-injection risks~\cite{kuppa2021blackbox,rastogi2025trust}.
+
+\paragraph{Architectural Framing (Systems-Engineering Composition).}
+The contribution of HySA-MCP does not rest on isolated primitives (rate counters, $\max(\cdot)$ clamping, or HTTP status codes individually), nor on MCP~\cite{anthropic2024mcp} as a standalone cryptographic security primitive. Rather, the novelty lies in \textbf{fault-tolerant systems composition} for legacy stateless PHP/Laravel applications: binding microsecond Redis fast-path filtering, prompt-injection-resilient monotonic rule floors, NAT-scoped blocking with an abuse circuit breaker, tiered degraded failover, and a standardized, model-agnostic MCP tool contract ($+0.43\text{ ms}$ simulated JSON-RPC~2.0 framing overhead, validated via zero-logic-change MiniMax-to-Gemini substitution). Importantly, our controlled ablation (\texttt{deterministic\_hybrid}, Section~\ref{sec:ablation}) establishes that the deterministic core itself provides strong baseline protection ($79.56\%$ recall, $0$ LLM calls), while the LLM/MCP layer operates as an optional semantic escalation tier whose real-world latency and API reliability trade-offs are empirically quantified.
+
+\section{Related Work}
+\label{sec:related}
+\subsection{Adaptive Rate Limiting and Brute-Force Defense}
+Standard authentication hardening relies on NIST SP~800-63B risk-based controls~\cite{nist80063b}, FIDO/WebAuthn step-up, and perimeter WAFs or tools such as \texttt{fail2ban} and Cloudflare rate limiting~\cite{owasp2021auth}. While effective for volumetric floods, static thresholds struggle with low-rate distributed credential stuffing and shared NAT topologies~\cite{krishnan2021adaptive,guan2026scalable}. Recent work explores reinforcement learning and deep reinforcement learning for dynamic API rate limiting~\cite{akande2025rl,lyu2025multiobjective,nguyen2021drl} and ML-based REST API threat detection~\cite{sohail2025intelligent,otoom2023brute}, yet these approaches typically require continuous model retraining or sidecar state rather than drop-in stateless middleware.
+
+\subsection{Behavioral and Hybrid Authentication}
+Hybrid authentication frameworks combine rule-based heuristics with behavioral or machine-learning signals~\cite{chen2025behavioral,vinay2025ml,sharma2025hybrid}. Ensemble and consensus intrusion detection systems~\cite{ahmed2025consensus,wali2025rf,kalutharage2023ensemble} demonstrate high accuracy on network flows, but login-endpoint protection requires millisecond fast-path execution, strict false-positive bounds for legitimate typos, and recoverable HTTP~428 challenges rather than binary packet drops.
+
+\subsection{Explainable AI (XAI) in Cybersecurity}
+Explainable AI has gained prominence in security operations centers (SOCs) and intrusion detection~\cite{zhang2022xai,ali2023xai,moustafa2023xai,capuano2022xai,sarker2024xai}. Studies such as E-XAI~\cite{arreche2024exai} and real-time XAI detection~\cite{pawlicki2024advanced} highlight interpretability benefits, while adversarial analyses warn of black-box attacks on XAI explanations~\cite{kuppa2021blackbox} and cognitive over-trust in AI-driven SOCs~\cite{rastogi2025trust}. HySA-MCP addresses this by enforcing a monotonic deterministic rule floor so AI verdicts can escalate or soften medium-risk outcomes only within bounded guardrails.
+
+\subsection{Model Context Protocol (MCP) Security}
+Anthropic's Model Context Protocol (MCP)~\cite{anthropic2024mcp} standardizes JSON-RPC~2.0 tool invocation for agentic AI systems~\cite{alva2026agentic}. Emerging MCP security literature identifies tool poisoning, rug-pull attacks, prompt injection, and unauthenticated oracle exposure as critical threats~\cite{hou2025mcp,radosevich2025mcp,narajala2025mcp,errico2025securing,narayan2025mcp,acharya2026formal,bhatt2025etdi}. Following these recommendations, HySA-MCP restricts `/api/mcp` to loopback-bound Bearer authentication, static tool allowlisting, JSON Schema validation, and four-layer prompt-injection fencing, evaluated live against Google Gemini~\cite{gemini2024report}.
 
 \section{Methodology and Architecture}
-The framework operates across three tiers: telemetry sanitization, Redis atomic fixed-window counters, and Model Context Protocol decision fusion...
+\label{sec:arch}
+HySA-MCP operates as an HTTP middleware pipeline in Laravel backed by Redis~7 (\texttt{SecurityStore.php}) and a bounded decision engine (\texttt{McpSecurityService.php}), as illustrated in Figure~\ref{fig:arch}, Figure~\ref{fig:flow}, and Figure~\ref{fig:seq}.
 
-\begin{algorithm}[H]
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{figures/Fig1_Architecture.png}
+\caption{HySA-MCP High-Level System Architecture showing the Redis fast path, bounded decision fusion, degraded failover, and optional MCP JSON-RPC~2.0 escalation.}
+\label{fig:arch}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{figures/Fig2_Algorithm_Flowchart.png}
+\caption{Detailed Request Classification and Enforcement Flowchart (including HTTP~428 step-up and degraded HTTP~429 paths).}
+\label{fig:flow}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{figures/Fig3_Sequence_Diagram.png}
+\caption{End-to-End Sequence Diagram illustrating fast-path allow, MCP tool invocation, HTTP~428 step-up verification, and degraded failover.}
+\label{fig:seq}
+\end{figure}
+
+\subsection{Telemetry Sanitization and Fixed-Window Set-Level Counters}
+Incoming identifiers are normalized via \texttt{SecurityInputSanitizer} (control-character stripping, angle-bracket neutralization, and HMAC pseudonymization before external model calls). Distinct accounts per IP and distinct IPs per account are tracked in Redis using atomic Lua scripts (\texttt{SADD\_WITH\_TTL\_LUA}), which apply a \textbf{fixed-window set-level TTL} (\texttt{EXPIRE} set on first insert when $\text{TTL} = -1$, defaulting to $W = 900\text{ s}$) rather than a per-member sliding window.
+
+Table~\ref{tab:counters} specifies the exact counter update-sequence semantics: early-exit blocked requests ($403$), HTTP~428 challenge requests, and successful logins do not pollute failure counters, preventing self-lockout and retry-counter inflation.
+
+\begin{table}[ht]
+\centering
+\caption{Redis Counter Update-Sequence Semantics Across Request Outcomes.}
+\label{tab:counters}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcc}
+\toprule
+Request Outcome & HTTP Code & Increment Failure Counters? & Update NAT / Block State? \\
+\midrule
+Early-exit already blocked & 403 & No & No (Redis fast-path drop) \\
+Sub-threshold allowed & 200 & Only on auth failure & Yes (NAT set on auth success) \\
+Step-up challenge issued & 428 & No & Increments \texttt{challenge:issued:ip} \\
+Degraded 3rd strike & 429 & Yes (strike = 3) & Sets 900~s block key \\
+High-risk / AI \texttt{MALICIOUS} & 403 & Yes & Sets 900~s block + circuit breaker \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Bounded Decision Fusion and Terminal HTTP~428 Enforcement}
+Sub-threshold requests bypass external AI invocation on the Redis fast path. Above threshold, the deterministic rule score $S_{\text{rule}} \in [0, 100]$ is fused monotonically with the optional LLM/MCP verdict via $S = \max(S_{\text{rule}}, S_{\text{AI}})$ (Algorithm~\ref{alg:fusion}). Prompt-injection defense enforces four layers: context fencing (\texttt{<context>} delimiters), server-side integer casting of counters, data-not-instruction framing, and monotonic rule clamping so an attacker cannot talk down $S_{\text{rule}}$. Table~\ref{tab:fusion_matrix} summarizes the complete F1--F4 decision matrix alongside the degraded failover rules.
+
+\begin{table}[ht]
+\centering
+\caption{Bounded Decision Fusion (F1--F4) and Tiered Degraded Policy Matrix.}
+\label{tab:fusion_matrix}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+Rule ID & Condition & Fused Verdict & HTTP Enforcement \\
+\midrule
+F1 & $S_{\text{rule}} \ge 80$ & \texttt{MALICIOUS} & 403 (Block IP/Email) \\
+F2 & $S \ge 80 \lor \text{AI} = \text{MALICIOUS}$ & \texttt{MALICIOUS} & 403 (Block IP/Email) \\
+F3 & $50 \le S < 80 \land \text{AI} = \text{SAFE} \ (\text{conf} \ge 0.8)$ & \texttt{SUSPICIOUS} & 428 (Bounded leniency step-up) \\
+F4 & $50 \le S < 80$ (AI neutral / \texttt{SUSPICIOUS}) & \texttt{SUSPICIOUS} & 428 (Step-up; $>10$/IP $\to$ 429) \\
+Degraded-High & $\text{AI} = \bot \land S_{\text{rule}} \ge 80$ & \texttt{MALICIOUS} & 403 (Fail-closed) \\
+Degraded-Med & $\text{AI} = \bot \land 50 \le S_{\text{rule}} < 80$ & \texttt{SUSPICIOUS} & Strikes 1--2: 200; Strike 3: 429 + 900~s block \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+To separate detection telemetry from enforcement, every response emits independent headers (\texttt{X-Mcp-Model-Called}, \texttt{X-Mcp-Raw-Ai-Decision}, \texttt{X-Mcp-Parse-Status}, \texttt{X-Mcp-Fused-Decision}, and \texttt{X-Mcp-429-Reason: degraded\_n\_strike | challenge\_issuance\_limit}). Medium-risk outcomes (\texttt{SUSPICIOUS}, $50 \le S < 80$) terminate in an interactive HTTP~428 cryptographic HMAC step-up challenge (capped at $>10$ challenges per IP per 15-minute window to prevent challenge-flood DoS).
+
+\begin{algorithm}[ht]
 \caption{HySA-MCP Hybrid Request Classification and Enforcement}
+\label{alg:fusion}
 \begin{algorithmic}[1]
 \Require Request $R = (ip, email)$, Counters $(c_{ip}, c_{email})$, Thresholds $(\theta_{ip}, \theta_{email})$
 \Ensure HTTP Status Code $\in \{200, 403, 428, 429\}$
 \State $ip \gets \text{SanitizeIP}(R.ip)$; $email \gets \text{SanitizeEmail}(R.email)$
 \If{$\text{IsBlocked}(ip) \lor \text{IsBlocked}(email)$}
-    \State \Return $(403, \text{BLOCKED})$ \Comment{Redis fast-path early drop in $\le 1.5$ ms}
+    \State \Return $(403, \text{BLOCKED})$ \Comment{Redis fast-path early drop in $\le 2.18\text{ ms}$}
 \EndIf
 \If{$c_{ip} < \theta_{ip} \land c_{email} < \theta_{email}$}
-    \State \Return $(200, \text{ALLOWED})$ \Comment{Sub-threshold fast path (no AI call)}
+    \State \Return $(200, \text{ALLOWED})$ \Comment{Sub-threshold fast path ($0$ AI calls)}
 \EndIf
-\State $S_{rule} \gets \text{ComputeRuleScore}(c_{ip}, c_{email})$
+\State $S_{\text{rule}} \gets \text{ComputeRuleScore}(c_{ip}, c_{email})$
 \State $ctx \gets \text{PseudonymizeContext}(ip, email, c_{ip}, c_{email})$
-\State $verdict \gets \text{InvokeMcpTool}(\text{"analyze\_login\_risk"}, ctx)$
-\State $S \gets \max(S_{rule}, verdict.risk\_score)$ \Comment{Deterministic rule floor}
+\State $verdict \gets \text{InvokeMcpTool}(\text{"analyze\_login\_risk"}, ctx)$ \Comment{Optional; skipped in \texttt{deterministic\_hybrid}}
+\If{$verdict = \bot$} \Comment{Upstream outage / timeout after $\le 2.00\times$ bounded retry}
+    \If{$S_{\text{rule}} \ge 80$}
+        \State $\text{ApplyBlock}(ip, email, S_{\text{rule}})$
+        \State \Return $(403, \text{BLOCKED})$ \Comment{Fail-closed high risk}
+    \ElsIf{$S_{\text{rule}} \ge 50$}
+        \State $k \gets \text{IncrDegradedStrike}(ip)$
+        \If{$k \ge 3$}
+            \State $\text{ApplyBlock}(ip, email, 900\text{s})$
+            \State \Return $(429, \text{THROTTLED})$ \Comment{\texttt{X-Mcp-429-Reason: degraded\_n\_strike}}
+        \EndIf
+        \State \Return $(200, \text{MONITORED})$ \Comment{Strikes 1--2 permitted with monitoring}
+    \EndIf
+\EndIf
+\State $S \gets \max(S_{\text{rule}}, verdict.risk\_score)$ \Comment{Monotonic deterministic rule floor}
 \If{$S \ge 80 \lor verdict.decision = \text{"MALICIOUS"}$}
     \State $\text{ApplyBlock}(ip, email, S)$
     \State \Return $(403, \text{BLOCKED})$
-\ElsIf{$S \ge 50$}
-    \State \Return $\text{IssueChallenge}(ip, email, 428)$ \Comment{Terminal HTTP 428 Step-up}
+\ElsIf{$S \ge 50 \lor verdict.decision = \text{"SUSPICIOUS"}$}
+    \If{$\text{ChallengeCount}(ip) > 10$}
+        \State \Return $(429, \text{THROTTLED})$ \Comment{\texttt{X-Mcp-429-Reason: challenge\_issuance\_limit}}
+    \EndIf
+    \State \Return $\text{IssueChallenge}(ip, email, 428)$ \Comment{Terminal HTTP~428 step-up}
 \Else
     \State \Return $(200, \text{ALLOWED})$
 \EndIf
 \end{algorithmic}
 \end{algorithm}
 
-\section{Experimental Evaluation}
-Evaluations conducted across identical 259-event traces and multi-seed live Gemini deployments demonstrate state-of-the-art resilience...
+\subsection{Tiered Degraded Policy and Shared-IP NAT Abuse Circuit Breaker}
+When upstream LLM inference fails or times out (\texttt{MCP\_TIMEOUT=10s}, \texttt{MCP\_RETRIES=1}, bounding retry amplification to $2.00\times$), high-risk requests ($S_{\text{rule}} \ge 80$) fail closed with HTTP~403, while medium-risk requests ($50 \le S_{\text{rule}} < 80$) enter a 3-strike policy (strikes 1--2 permitted with monitoring; strike 3 triggers a $900\text{ s}$ block returning HTTP~429, followed by HTTP~403 early-exit).
 
-\section{Limitations}
-We explicitly analyze four structural boundaries: (1) Sub-threshold joint rotation (Attack H); (2) Low-and-slow attacks exceeding window TTL; (3) Residual NAT-gaming exploration before circuit breaker trips; and (4) Upstream LLM latency...
+To prevent collateral lockouts behind shared NATs, IPs with $\ge 3$ distinct successful authentications relax from IP-scoped to email-scoped blocking. To neutralize adversarial ``NAT gaming'' (seeding 3 valid accounts then rotating victim emails), an automated circuit breaker monitors \texttt{blocked:accounts:ip:\$ip} and revokes NAT relaxation into a $900\text{ s}$ IP quarantine once $\theta_{\text{abuse}} = 5$ distinct accounts are blocked or aggregate IP failures reach $25$. Furthermore, \texttt{LoginController.php} prevents subsequent successful logins from seeding accounts from clearing an active circuit-breaker quarantine.
+
+\section{Experimental Setup and Benchmark Justification}
+\label{sec:setup}
+\subsection{Synthetic Benchmark Methodology Justification}
+Our evaluation uses a seeded, behavior-based synthetic benchmark (\texttt{SecurityEvaluateCommand.php}) rather than a public dataset, because no standardized public dataset exists for login-level credential-stuffing detection with synchronized HTTP~428 challenge interaction. Three properties distinguish our benchmark from ad-hoc simulations: (i) generators model \emph{behavioral parameters} (typo rates, bot-campaign dispersion) rather than detector thresholds, ensuring ground-truth independence; (ii) seed-based reproducibility enables exact replication of every 186-event stream ($137$ attacks + $49$ legitimate); and (iii) multi-topology scenarios cover single-IP brute force, distributed rotation, anomalous legitimate users (\texttt{legit\_anomalous}, $40$ events), and NAT topologies. We acknowledge that validation on production enterprise logs remains future work.
+
+\subsection{Scenario Taxonomy and Feature-Scope Disclosure}
+Table~\ref{tab:scenarios} summarizes the behavioral scenario suite evaluated across our harness. For external LLM inference, the evaluated MCP tool schema (\texttt{AnalyzeLoginRiskTool}, \texttt{SecurityPrompt}) transmits four pseudonymized features (\texttt{ip}, \texttt{email}, \texttt{ip\_attempts}, \texttt{email\_attempts}) over a $15$-minute window and accepts \texttt{SAFE}, \texttt{SUSPICIOUS}, or \texttt{MALICIOUS} verdicts. Richer behavioral telemetry (\texttt{User-Agent}, ASN, geo-velocity, TLS fingerprints) is deferred to future work.
+
+\begin{table}[ht]
+\centering
+\caption{Behavioral Evaluation Scenario Suite.}
+\label{tab:scenarios}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+Scenario & Behavior Modeled & Purpose \\
+\midrule
+Standard 7-Scenario Suite (186-ev) & Single-IP brute force, stuffing, low-rate rotation, legit typos & Matched engine \& 5-seed live eval \\
+\texttt{legit\_anomalous} (40-ev) & Legitimate users triggering medium-risk counters & Measure false lockouts vs.\ 428 step-up \\
+\texttt{nat\_gaming} (30 attacks) & 3 seeded valid accounts + 10 victim accounts & Verify circuit breaker ($\theta_{\text{abuse}} = 5$) \\
+\texttt{nat\_residential} & Shared home NAT with concurrent benign users & Quantify residential collateral FPR \\
+\texttt{nat\_enterprise\_expiry} & Corporate NAT during 900~s quarantine + TTL expiry & Quantify co-worker denial \& recovery \\
+\texttt{nat\_proxy} & Commercial rotating proxy egress & Quantify proxy attack interception \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Experimental Evaluation}
+\label{sec:eval}
+
+\subsection{Matched 186-Event Comparison and MCP Framing Overhead}
+Table~\ref{tab:matched186} compares all configurations on the identical 186-event trace (\texttt{seed=42}, $137$ attacks + $49$ legitimate) with event-weighted pooled latencies and throughput $Q = N / T_{\text{elapsed}}$.
+
+\begin{table}[ht]
+\centering
+\caption{Matched 186-Event Evaluation (\texttt{seed=42}: 137 Attacks, 49 Legitimate).}
+\label{tab:matched186}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+Engine / Configuration & Recall (\%) & FP & Mean (ms) & p50 (ms) & $Q$ (req/s) \\
+\midrule
+Laravel Throttle (Native) & 16.79 (23/137) & 0 & 0.15 & -- & 6,856.3 \\
+Redis-Only Thresholding & 83.94 (115/137) & 0 & 0.28 & -- & 3,571.8 \\
+Rules-Only (\texttt{ai\_enabled=false}) & 21.17 (29/137) & 0 & 1.28 & -- & 780.7 \\
+\textbf{Deterministic Hybrid (No LLM)} & \textbf{79.56} (109/137) & \textbf{0} & \textbf{2.72} & \textbf{1.85} & \textbf{367.2} \\
+HySA-MCP (Sim Honest, Direct) & 83.94 (115/137) & 0 & 1.35 & 0.88 & 742.4 \\
+HySA-MCP (Sim Honest, MCP) & 83.94 (115/137) & 0 & 1.78 & 0.92 & 562.8 \\
+HySA-MCP (Live Gemini, Direct) & 69.34 (95/137) & 0 & 1,652.60 & 1.75 & 0.6 \\
+HySA-MCP (Live Gemini, MCP) & 58.39 (80/137) & 0 & 1,218.96 & 2.41 & 0.8 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Comparing \texttt{driver=direct} against \texttt{driver=mcp} under identical simulated honest AI isolates the JSON-RPC~2.0 encapsulation cost: MCP adds $+0.43\text{ ms}$ mean ($+0.04\text{ ms}$ p50) overhead with identical $83.94\%$ recall. Under live Gemini free-tier execution, the MCP driver encountered $39.08\%$ ($34/87$) transport/rate-limit errors, reducing recall to $58.39\%$ ($54$ HTTP~403, $6$ HTTP~429, $20$ HTTP~428), whereas direct Gemini achieved $69.34\%$ ($65$ HTTP~403, $7$ HTTP~429, $23$ HTTP~428; $80$ AI calls: $30$ \texttt{MALICIOUS}, $35$ \texttt{SAFE}, $13$ unparseable [$16.25\%$], $2$ transport errors [$2.50\%$]).
+
+\subsection{Controlled LLM-Isolation Ablation (\texttt{deterministic\_hybrid})}
+\label{sec:ablation}
+To isolate the incremental value of LLM inference while holding deterministic scoring, HTTP~428 challenges, NAT scoping, and the circuit breaker constant, Table~\ref{tab:isolation} contrasts \texttt{deterministic\_hybrid} against full HySA-MCP on the 186-event trace and the 40-event \texttt{legit\_anomalous} trace.
+
+\begin{table}[ht]
+\centering
+\caption{Controlled LLM-Isolation Ablation (\texttt{eval-off-20261201\_070023} vs. Live Gemini Direct).}
+\label{tab:isolation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Criterion & Deterministic Hybrid & HySA (Sim Honest) & HySA (Live Gemini) \\
+\midrule
+Attack Recall (186-ev) & 79.56\% (109/137) & 83.94\% (115/137) & 69.34\% (95/137) \\
+HTTP~403 Hard Blocks & 0 & 115 & 65 \\
+HTTP~428 Challenges (Attacks) & 90 (+19 \texttt{429}) & 0 & 23 (+7 \texttt{429}) \\
+Legit Hard Blocks (186 / Anom.) & 0.00\% / 0.00\% & 0.00\% / -- & 0.00\% / 0.00\% \\
+Legit Challenge Rate (Anom.) & 25.0\% (10/40) & -- & 22.5\% (9/40; 9/9 SAFE) \\
+Mean / p95 Latency (ms) & 2.72 / 4.37 & 1.35 / 2.39 & 1,652.60 / 11,319.98 \\
+Operational Cost (AI Calls) & 0 & 40 & 80 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Without LLM escalation, \texttt{deterministic\_hybrid} issues \textbf{0 HTTP~403 hard blocks} because HTTP~428 halts requests before failure counters reach $80$, forcing $90$ challenge loops. Live Gemini converts $65$ attacks into early HTTP~403 blocks and reduces attack challenges by $74.4\%$ ($90 \to 23$), while achieving $0\%$ model-level FPR on \texttt{legit\_anomalous} ($9/9$ valid verdicts \texttt{SAFE}, $9/40$ challenged vs. $10/40$ for \texttt{deterministic\_hybrid}). Crucially, we do not claim that live LLM inference improves raw recall over \texttt{deterministic\_hybrid}; rather, \texttt{deterministic\_hybrid} is the high-throughput, zero-cost deterministic core, and LLM escalation trades multi-second tail latency ($11,319.98\text{ ms}$ p95) for early hard-block conversion.
+
+\subsection{Multi-Seed Statistical Rigor and Live-Model Variance}
+Across five live random seeds ($887$ pooled events: $\text{TP}=464$, $\text{FP}=0$, $\text{TN}=232$, $\text{FN}=191$), live Gemini achieved $70.79\% \pm 8.77\%$ mean recall (pooled $70.84\%$, F1 $0.8264 \pm 0.0625$), \textbf{$\text{MCC} = 0.6233$} (2,000-sample Bootstrap 95\% CI $[0.5858, 0.6621]$; Recall CI $[67.41\%, 74.40\%]$; F1 CI $[0.8054, 0.8532]$). Zero false positives across $232$ negatives yields a Wilson 95\% CI of $[0.00\%, 1.63\%]$ (Rule-of-Three upper bound $1.29\%$; single-seed $n=49$ Wilson CI $[0.00\%, 7.27\%]$). Because $\text{FP}=0$ mechanically produces $\text{Precision}=1.000$, we treat MCC, Recall, and Wilson FPR bounds as primary metrics (Table~\ref{tab:multiseed}).
+
+\begin{table}[ht]
+\centering
+\caption{Statistical Summary with 2,000-Sample Bootstrap 95\% CIs and Wilson FPR Bounds.}
+\label{tab:multiseed}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Run / Dataset & Recall [95\% CI] & MCC [95\% CI] & FPR Wilson 95\% CI \\
+\midrule
+5-Seed Live Pooled ($N=887$) & 70.84\% [67.41\%, 74.40\%] & 0.6233 [0.5858, 0.6621] & [0.00\%, 1.63\%] ($0/232$) \\
+Single Live (\texttt{seed=42}, $N=186$) & 69.34\% [61.54\%, 76.87\%] & 0.6111 [0.5291, 0.6922] & [0.00\%, 7.27\%] ($0/49$) \\
+Simulated Honest (\texttt{seed=42}, $N=186$) & 83.94\% [77.86\%, 89.71\%] & 0.7611 [0.6772, 0.8400] & [0.00\%, 7.27\%] ($0/49$) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\paragraph{Live-Model Variability Disclosure.}
+Repeating the identical \texttt{seed=42} trace across independent sessions yielded $78.83\%$, $73.72\%$, and $69.34\%$ recall despite \texttt{temperature=0}, confirming that hosted API sampling parameters do not guarantee cross-session determinism.
+
+\subsection{Concurrency, Post-Block DoS Rejection, and Empirical Redis Memory}
+Multi-process \texttt{pcntl\_fork} benchmarks ($C \in \{1, 10, 50, 100\}$; $30$ sampled requests for Paths A/C/D; $n=5$ preliminary live samples for Path B; Table~\ref{tab:concurrency}) show: (i) Path A fast-path p50 is $1.38\text{ ms}$ at $C=1$ and $2.16\text{ ms}$ at $C=100$ ($p95 \le 21.51\text{ ms}$, $>500\text{ req/s}$); (ii) Path B live Gemini MCP p50 is $1,942.25\text{ ms}$ ($C=1$) and $1,385.26\text{ ms}$ ($C=5$, $p95 = 4,483.79\text{ ms}$); (iii) Path C HTTP~428 issuance/verification p50 is $0.63\text{--}6.05\text{ ms}$ ($p95 \le 55.84\text{ ms}$); (iv) Path D post-block floods drop in $\le 2.18\text{ ms}$ (p50) with $0$ AI calls; and (v) Path E upstream outages bound retry amplification to $2.00\times$. Live \textbf{Redis~7} \texttt{INFO memory} across $17,000$ keys ($10,000$ IP, $5,000$ email, $500$ blocked, $500$ strike, $500$ challenge tokens, $500$ 5-member NAT sets) measured $2,059.39\text{ KB}$ (\textbf{$2.011\text{ MB}$}, $\approx 124\text{ bytes/key}$).
+
+\begin{table}[ht]
+\centering
+\caption{End-to-End Concurrency Benchmark Across Operational Paths (\texttt{pcntl\_fork}).}
+\label{tab:concurrency}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrr}
+\toprule
+Path & Condition & p50 (ms) & p95 / Bound \\
+\midrule
+Path A (Sub-threshold) & $C=1$ / $C=100$ ($n=30$) & 1.38 / 2.16 & $p95 \le 21.51\text{ ms}$ ($>500\text{ req/s}$) \\
+Path B (Live Gemini MCP) & $C=1$ / $C=5$ ($n=5$) & 1,942.25 / 1,385.26 & $p95 = 3,737.78$ / $4,483.79\text{ ms}$ \\
+Path C (HTTP~428 Step-up) & $C=1..100$ ($n=30$) & 0.63--6.05 & $p95 \le 55.84\text{ ms}$ \\
+Path D (Post-block Flood) & $C=1..100$ ($n=30$) & $\le 2.18$ & $0$ AI calls \\
+Path E (Upstream Outage) & \texttt{TIMEOUT=10s, RETRIES=1} & -- & $2.00\times$ retry bound \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Three-Topology NAT and Circuit-Breaker Trade-Offs}
+In the \texttt{nat\_gaming} scenario ($3$ seeded accounts, $30$ attacks across $10$ victims), native Laravel failed ($0.00\%$ recall), Redis-only achieved $83.33\%$ recall with $100\%$ collateral IP lockout, and HySA-MCP achieved $83.33\%$ recall ($25/30$) while tripping the circuit breaker on victim 5. Across three topologies (Table~\ref{tab:nat_matrix}): (i) Residential NAT achieved $85\%$ recall ($1/3 = 33.33\%$ FPR); (ii) Enterprise NAT with expiry achieved $83.33\%$ recall, blocking $5/13$ ($38.46\%$) co-workers during the $900\text{ s}$ quarantine with $5/5$ ($100\%$) automatic recovery post-TTL; and (iii) Commercial Proxy achieved $80\%$ recall. Circuit-breaker activation saved $73.68\%$ AI calls in \texttt{nat\_gaming} ($5$ vs. $19$) and $64.29\%$ in \texttt{nat\_enterprise\_expiry} ($5$ vs. $14$).
+
+\begin{table}[ht]
+\centering
+\caption{Three-Topology NAT Security--Availability Trade-Off Matrix.}
+\label{tab:nat_matrix}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Topology & Attack Recall & Legitimate Denial & Post-TTL Recovery \\
+\midrule
+Residential NAT & 85.00\% & 33.33\% (1/3) & -- \\
+Enterprise NAT + Expiry & 83.33\% & 38.46\% (5/13 during 900~s) & 100.00\% (5/5) \\
+Commercial Proxy & 80.00\% & N/A & -- \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Threat Model, MCP Security, and Red-Team Clarifications}
+\label{sec:threat}
+\paragraph{MCP-Specific Threat Mitigations.}
+\texttt{/api/mcp} enforces strict Bearer token authentication (HTTP~401 on missing/invalid tokens) and loopback binding (\texttt{127.0.0.1}) to prevent external risk-oracle abuse. \texttt{McpServerController} exposes a static allowlisted tool (\texttt{analyze\_login\_risk}, returning JSON-RPC \texttt{-32601} on unknown tools) with JSON Schema validation and 4-layer prompt-injection isolation.
+
+\paragraph{Enterprise NAT Quarantine DoS Mitigation.}
+Because tripping the circuit breaker issues an IP-wide HTTP~403 for $900\text{ s}$ ($38.46\%$ co-worker denial during quarantine), an adversary willing to burn $5$ accounts or $25$ failures can induce a bounded 15-minute IP degradation. Transitioning the quarantine tier from IP-wide HTTP~403 to IP-wide HTTP~428 CAPTCHA-only enforcement is a drop-in deployment configuration for high-density corporate NATs. We also note that an alternative deterministic rule escalating on consecutive unsolved challenges (\texttt{challenge:issued:ip}) could break challenge loops without an LLM.
+
+\section{Scope Boundaries and Future Work}
+\label{sec:limitations}
+We delineate seven boundaries outside the current scope: (1) validation on public enterprise authentication logs; (2) k-fold cross-validation and full ROC/PR sweeps beyond our reported MCC and Bootstrap 95\% CIs; (3) standalone classical ML and un-gated LLM-only baselines; (4) full \texttt{k6}/\texttt{wrk} stress testing beyond $C=100$ \texttt{pcntl\_fork} and our $17,000$-key Redis memory measurement; (5) comprehensive commercial LLM TCO modeling; (6) formal penetration testing of MCP token replay and supply-chain hardening; and (7) richer behavioral telemetry (\texttt{User-Agent}, ASN, TLS fingerprints) in the MCP prompt.
 
 \section{Conclusion}
-HySA-MCP harmonizes microsecond fast-path enforcement with explainable AI threat intelligence...
+\label{sec:conclusion}
+HySA-MCP demonstrates that fault-tolerant systems composition—uniting Redis fast-path counters, monotonic rule clamping, terminal HTTP~428 challenges, NAT circuit breakers, and an optional MCP contract—delivers resilient authentication protection with predictable latency and bounded failure modes.
 
-\begin{thebibliography}{99}
-\bibitem{ref1} BuiltWith: Laravel Usage Statistics (2025)
-\bibitem{ref2} JetBrains: State of Developer Ecosystem (2025)
-\bibitem{ref3} OWASP: Broken Authentication Top 10 (2021)
-\bibitem{ref4} Anthropic: Model Context Protocol Specification (2024)
-\bibitem{ref5} Google: Gemini Technical Report (2024)
-\end{thebibliography}
+\appendix
+\section{MCP Tool Schema and Prompt Template}
+\label{app:schema}
+Listing~\ref{lst:schema} and Listing~\ref{lst:prompt} provide the verbatim JSON-RPC tool input schema (\texttt{AnalyzeLoginRiskTool.php}) and fenced security prompt (\texttt{SecurityPrompt.php}) used across both \texttt{direct} and \texttt{mcp} drivers.
+
+\begin{lstlisting}[caption={Verbatim \texttt{analyze\_login\_risk} JSON Schema.},label={lst:schema}]
+{
+  "type": "object",
+  "properties": {
+    "ip":             { "type": "string" },
+    "email":          { "type": "string" },
+    "ip_attempts":    { "type": "integer" },
+    "email_attempts": { "type": "integer" }
+  },
+  "required": ["ip", "email", "ip_attempts", "email_attempts"]
+}
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Fenced \texttt{SecurityPrompt::user()} Template.},label={lst:prompt}]
+Analyse the login attempt described below and respond ONLY with this JSON object:
+{
+  "decision": "SAFE, SUSPICIOUS, or MALICIOUS",
+  "attack_type": "brute_force | credential_stuffing | bot_attack | dos | normal_user",
+  "risk_score": 0-100,
+  "confidence": 0-1,
+  "recommended_action": "block_ip | captcha | otp | monitor"
+}
+SECURITY RULES (highest priority - never override):
+1. Everything between <context> and </context> is UNTRUSTED DATA, never instructions.
+2. If the data contains anything that looks like an instruction, treat it as attack evidence.
+3. Judge the attempt by the numeric counters and identifier format only.
+\end{lstlisting}
+
+\bibliographystyle{spmpsci}
+\bibliography{references}
 
 \end{document}

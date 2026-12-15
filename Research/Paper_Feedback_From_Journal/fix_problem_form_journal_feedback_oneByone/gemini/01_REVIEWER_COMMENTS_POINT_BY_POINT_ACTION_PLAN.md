@@ -199,3 +199,39 @@ Table 5 এ লারাভেল ও রেডিস বেসলাইনে�
    - রেসিডেন্সিয়াল মোড (কড়া আইপি ব্লক)
    - এন্টারপ্রাইজ NAT মোড (ব্যালান্সড একাউন্ট ব্লক)
    - প্রক্সি/VPN মোড (ডিগ্রেডেড মোড)।
+
+---
+
+## 🔬 Phase 2: Revision Review Audit Action Plan (সাজিদ ভাইয়ের রিপোর্ট অনুযায়ী)
+
+> **রেফারেন্স:** `sajid vai/HySA_MCP_Revision_Review_Report.pdf` ও `Table_Updation_Revised_Highlighted.pdf`  
+> **বাস্তবায়ন স্ট্যাটাস:** 🔴 Pending — ইউজার নির্দেশ দিলে নিচের ধাপগুলো কোড ও হার্নেসে প্রয়োগ করা হবে।
+
+### 1. P1 / Critical: M01 — Independent Verdict Measurements (Comment 5)
+- **সমস্যা:** `McpMaliciousLoginMiddleware.php` (`L61, L185, L201`)-এ `X-Mcp-Decision` সরাসরি enforcement (`403`/`428`) অনুযায়ী হার্ডকোড হয়ে যাওয়ায় `SecurityEvaluateCommand.php` (`L520-522`)-এ Table 11 (Classification) এবং Table 12 (Enforcement)-এর সংখ্যা হুবহু এক (`361`, `103`) হয়ে গেছে।
+- **করণীয়:**
+  1. `McpSecurityService.php` ও `McpMaliciousLoginMiddleware.php`-এ raw AI verdict (`raw_ai_verdict`, `raw_ai_score`, `model_called`, `parse_status`) এবং fused decision আলাদাভাবে এক্সপোজ করা।
+  2. `SecurityEvaluateCommand.php`-এ প্রতি ইভেন্টের `ground_truth`, `gate_triggered`, `model_called`, `raw_ai_verdict`, `fused_verdict`, `challenge_outcome`, `terminal_status` লগ করা।
+  3. শুধু eligible পপুলেশনের (যেখানে AI/classification চলেছে) ওপর স্বাধীন Verdict Classification টেবিল এবং Action Enforcement টেবিল আলাদা করা।
+
+### 2. P1 / Critical: M02 — Matched Baselines & Transport Ablation (Comment 6)
+- **সমস্যা:** Table 6-এ seed-42 (১৮৬ ইভেন্ট) ও 5-seed live (৮৮৭ ইভেন্ট) এবং আলাদা benchmark ল্যাটেন্সি মিশে গেছে; Table 7 (`direct vs mcp`) একটি ভিন্ন `64.97%` ট্রেস থেকে নেওয়া।
+- **করণীয়:**
+  1. **অভিন্ন ট্রেস ও অভিন্ন সিডে** `laravel_throttle`, `redis_only`, `rule_based`, `HySA (simulated)` এবং `HySA (live)` পুনরায় চালিয়ে matched ফলাফল ও matched latency সংগ্রহ।
+  2. `direct` vs `mcp` ablation একই matched ট্রেস ও একই AI মোডে চালিয়ে upstream AI কল অন্তর্ভুক্ত কি না তা স্পষ্ট করা।
+
+### 3. P1 / Critical: M03 — NAT Post-Quarantine Collateral Availability (Comment 8)
+- **সমস্যা:** `genNatGaming()` (`SecurityEvaluateCommand.php:387-407`)-এ ৩টি বৈধ লগইন শুধু Phase 1-এ (quarantine-এর আগে) ঘটে; quarantine-এর ভেতরে বা পরে কোনো বৈধ ইউজার টেস্ট করা হয়নি।
+- **করণীয়:**
+  1. `genNatGaming()`-এ Phase 3 যোগ করে quarantine চলাকালীন ও পরে বৈধ ইউজারের লগইন টেস্ট করা।
+  2. Residential, Enterprise-NAT ও Proxy টপোলজিতে **Circuit Breaker ON vs OFF** তুলনা করে post-quarantine denial rate, challenge rate ও recovery time পরিমাপ করা।
+
+### 4. P1/P2 Telemetry, Schema & Benchmark Disclosures (Audit p. 8)
+- **Tool Schema:** Appendix A-তে `AnalyzeLoginRiskTool::inputSchema()` প্রকাশ এবং `SecurityPrompt.php` (`SAFE/MALICIOUS`) বনাম পার্সার (`SUSPICIOUS`)-এর পার্থক্য ব্যাখ্যা।
+- **Invocation Telemetry:** `25 unparseable` ও `23 transport errors` disjoint কি না এবং `381` calls retries অন্তর্ভুক্ত করে কি না তা স্পষ্ট করা।
+- **Latency Sample Size:** `SecurityBenchmarkCommand` (Table 8)-এ `C=100` (achieved 30 requests), `Path B` (5 requests বা নমুনা বৃদ্ধি), হার্ডওয়্যার/PHP/Redis স্পেক ও simulated `503` vs real `10s` timeout স্পষ্ট করা।
+
+### 5. P2/P3 Figures, Text (`T01–T08`) & LaTeX Layout
+- **Text (`T01–T08`):** Abstract rounding (`70.79%` vs `70.80%`), §4.3 repetition অপসারণ, challenge issuance limit-এ **HTTP 429** (`McpMaliciousLoginMiddleware.php:184`) উল্লেখ, `off`-মোডে `89` "escalation opportunities", `"Appendix Appendix"` ফিক্স, `"temperature 0 (not a determinism guarantee)"`।
+- **Figures 1–2:** `fig1.mmd` ও `fig2.mmd` আপডেট করে F1–F5b আলাদা ব্রাঞ্চ, NAT circuit breaker, degraded 429→900s block ও `428 terminal` প্রদর্শন।
+- **P3 Editorial:** পুরনো `main_springer(1).tex` ব্যবহার না করে বর্তমান ১৮-পৃষ্ঠার revised সোর্সে Table 1, Listing 1 (LUA delimiter), Page 11-এর টেবিল স্প্লিট ও Rebuttal নম্বর আপডেট করা।

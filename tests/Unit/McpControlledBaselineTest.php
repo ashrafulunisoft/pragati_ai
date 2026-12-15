@@ -125,4 +125,18 @@ class McpControlledBaselineTest extends TestCase
         $outputRedis = Artisan::output();
         $this->assertStringContainsString('40', $outputRedis); // Exactly 40 events
     }
+
+    public function test_deterministic_hybrid_enforces_challenges_without_llm(): void
+    {
+        $code = Artisan::call('security:evaluate', [
+            '--engine' => 'deterministic_hybrid',
+            '--scenario' => 'brute_force',
+            '--seed' => 42,
+        ]);
+        $this->assertSame(0, $code);
+        $output = Artisan::output();
+        $this->assertStringContainsString('brute_force', $output);
+        $this->assertStringContainsString('OVERALL', $output);
+        $this->assertStringContainsString('10', $output); // Challenges issued (428) without LLM
+    }
 }

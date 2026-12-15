@@ -213,4 +213,60 @@ class McpDetectionVsEnforcementTest extends TestCase
         $pooledWilsonUpper = round($z2 / ($nPooled + $z2), 4);
         $this->assertSame(0.0163, $pooledWilsonUpper); // 1.63%
     }
+
+    /**
+     * M01 (Comment 5): Raw AI verdict and model-called flag are strictly
+     * decoupled from HTTP enforcement (early-block does not fabricate an AI
+     * verdict, and SAFE + captcha 428 preserves raw SAFE telemetry).
+     */
+    public function test_independent_verdict_telemetry_decouples_raw_ai_from_enforcement(): void
+    {
+        $middleware = new McpMaliciousLoginMiddleware();
+
+        // 1. SAFE verdict with score 45 triggers HTTP 428 captcha, but raw/fused stay SAFE
+        $ip = '198.51.100.51';
+        SecurityStore::setex("attack:login:ip:{$ip}", 900, 5);
+        Http::fake([
+            '*' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => json_encode([
+                            'decision' => 'SAFE',
+                            'attack_type' => 'normal_user',
+                            'risk_score' => 45,
+                            'confidence' => 0.85,
+                            'recommended_action' => 'captcha',
+                        ]),
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $req = Request::create('/login', 'POST', [
+            'email' => 'user@corp.com',
+            'password' => 'wrong',
+        ], [], [], ['REMOTE_ADDR' => $ip]);
+
+        $resp = $middleware->handle($req, fn () => response('ALLOWED', 200));
+        $this->assertSame(428, $resp->getStatusCode());
+        $this->assertSame('1', $resp->headers->get('X-Mcp-Model-Called'));
+        $this->assertSame('SAFE', $resp->headers->get('X-Mcp-Raw-Ai-Decision'));
+        $this->assertSame('SAFE', $resp->headers->get('X-Mcp-Fused-Decision'));
+        $this->assertSame('valid', $resp->headers->get('X-Mcp-Parse-Status'));
+        $this->assertSame('CHALLENGED', $resp->headers->get('X-Mcp-Enforcement'));
+
+        // 2. Early block does NOT call AI and records NONE / EARLY_BLOCK
+        $blockedIp = '198.51.100.50';
+        SecurityStore::setex("blocked:ip:{$blockedIp}", 900, 1);
+        $blockedReq = Request::create('/login', 'POST', [
+            'email' => 'user@corp.com',
+            'password' => 'wrong',
+        ], [], [], ['REMOTE_ADDR' => $blockedIp]);
+
+        $blockedResp = $middleware->handle($blockedReq, fn () => response('ALLOWED', 200));
+        $this->assertSame(403, $blockedResp->getStatusCode());
+        $this->assertSame('0', $blockedResp->headers->get('X-Mcp-Model-Called'));
+        $this->assertSame('NONE', $blockedResp->headers->get('X-Mcp-Raw-Ai-Decision'));
+        $this->assertSame('EARLY_BLOCK', $blockedResp->headers->get('X-Mcp-Fused-Decision'));
+    }
 }

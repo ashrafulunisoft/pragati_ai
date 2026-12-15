@@ -36,8 +36,16 @@ return [
     ],
 
     'minimax' => [
-        'api_key' => env('MINIMAX_API_KEY', env('AI_API_KEY')),
-        'host' => env('MINIMAX_API_HOST', 'https://api.minimax.io'),
+        /*
+         * LLM provider slot (substitutable by design — paper Section 4.1).
+         * Currently Google Gemini via its OpenAI-compatible endpoint.
+         * The legacy MINIMAX_* variable names are still honoured as
+         * fallbacks, but prefer the clearly named keys:
+         *   GEMINI_API_KEY / LLM_API_KEY  (then MINIMAX_API_KEY / AI_API_KEY)
+         *   LLM_API_HOST                  (then MINIMAX_API_HOST)
+         */
+        'api_key' => env('GEMINI_API_KEY', env('LLM_API_KEY', env('MINIMAX_API_KEY', env('AI_API_KEY')))),
+        'host' => env('LLM_API_HOST', env('MINIMAX_API_HOST', 'https://api.minimax.io')),
         'model' => env('MCP_MODEL', env('AI_MODEL', 'MiniMax-M2.1')),
         'provider' => env('MCP_PROVIDER', 'minimax'),
 

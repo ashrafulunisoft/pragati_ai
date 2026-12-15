@@ -3,8 +3,8 @@
 **Target Journal:** *International Journal of Information Security (IJIS)* — **Springer Nature**  
 **Paper Title:** *HySA-MCP: A Hybrid AI-Driven Secure Authentication Framework with Model Context Protocol (MCP) Integration*  
 **Submission ID:** `c372b849-6b41-418e-ad06-5c08e86be13a`  
-**Editorial Decision:** **Major Revision (Revise and Resubmit)**  
-**Document Generated:** 2026-11-19  
+**Editorial Decision:** **Major Revision (Revise and Resubmit) — Phase 2 Audit (`REVISE BEFORE RESUBMISSION`)**  
+**Document Updated:** 2026-11-27  
 
 ---
 
@@ -26,24 +26,13 @@
   - সম্পূর্ণ ফ্রি কোটায় (দিনে ১,৫০০ রিকোয়েস্ট) বাংলা ও ইংরেজিতে তাৎক্ষণিক রেসপন্স করছে।
 
 ### খ. ইউনিট টেস্ট ও অটোমেশন স্ট্যাটাস
-- **ইউনিট টেস্ট স্ট্যাটাস:** **১০৬টি টেস্টের মধ্যে ১০৬টিই পাস (106/106 Passed, 364 assertions, ~2.8s)**।
-  - `McpAtomicRedisTest` (5 passed) — Lua স্ক্রিপ্টেড অ্যাটমিক ফিক্সড-উইন্ডো ও টিটিএল সেলফ-হিলিং।
-  - `McpChallengeEnforcementTest` (10 passed) — HTTP 428 স্টেপ-আপ চ্যালেঞ্জ (OTP/Math Captcha)।
-  - `McpConfigurableThresholdsTest` (6 passed) — রানটাইম কনফিগারেবল থ্রেশহোল্ড।
-  - `McpDecisionFusionTest` (9 passed) — F1–F5 রিস্ক ফিউশন ম্যাট্রিক্স (AI can raise, never lower floor)।
-  - `McpFailoverPolicyTest` (6 passed) — টিয়ার্ড ফেইলওভার (AI ডাউন হলেও deterministic guardrail কার্যকর)।
-  - `McpNatMitigationTest` (5 passed) — NAT-অ্যাওয়ার ইমেইল-স্কোপড ব্লকিং।
-  - `McpPrivacyPseudonymizationTest` (7 passed) — HMAC-SHA256 ছদ্মনামকরণ (No PII to LLM)।
-  - `McpPromptInjectionTest` (10 passed) — ৪ স্তরের প্রম্পট ইনজেকশন ডিফেন্স।
-  - `McpProtocolTest` (12 passed) — অফিসিয়াল Model Context Protocol (Streamable HTTP, JSON-RPC 2.0)।
-  - `McpSecurityLoginTest` (36 passed) — এন্ড-টু-এন্ড সিকিউরিটি পাইপলাইন টেস্ট।
+- **ইউনিট টেস্ট স্ট্যাটাস (Phase 1 আপডেটেড):** **১৩৯টি টেস্টের মধ্যে ১৩৯টিই পাস (139/139 Passed, 628 assertions, ~8.0s)**।
+  - পূর্বের ১০৬টি টেস্ট (`AtomicRedis`, `ChallengeEnforcement`, `ConfigurableThresholds`, `DecisionFusion`, `FailoverPolicy`, `NatMitigation`, `PrivacyPseudonymization`, `PromptInjection`, `Protocol`, `SecurityLogin`) +
+  - নতুন ৫টি টেস্ট স্যুট: `McpBelowThresholdRotationTest` (3), `McpCounterSemanticsTest` (4), `McpDetectionVsEnforcementTest` (5), `McpControlledBaselineTest` (5), `McpConcurrencyLatencyTest` (5), `McpNatGamingTest` (6)।
 
-### গ. ইভালুয়েশন হারনেস (Security Evaluation Harness)
-- `php artisan security:evaluate` কমান্ডটি তৈরি আছে যা ৪টি মোডে চলতে পারে:
-  1. `--ai=off` (শুধুমাত্র রুলস ও রেডিস কাউন্টার)
-  2. `--ai=honest` (কম্পিটেন্ট সিমুলেটেড এআই)
-  3. `--ai=adversarial` (কম্প্রোমাইজড এআই / প্রম্পট ইনজেকশন সিনারিও)
-  4. `--ai=live` (সরাসরি লাইভ এআই এপিআই কল)
+### গ. ইভালুয়েশন হারনেস ও Phase 2 অডিট স্ট্যাটাস
+- `php artisan security:evaluate` (`--ai=off|honest|adversarial|live`, `--engine=hysa|laravel_throttle|redis_only|rule_based`, `--driver=direct|mcp`) এবং `php artisan security:benchmark` সক্রিয়।
+- **Phase 2 অডিট (`sajid vai/HySA_MCP_Revision_Review_Report.pdf`):** `REVISE BEFORE RESUBMISSION` — **P1 (`M01, M02, M03` + Telemetry Disclosures)**, **P2 (`T01–T08`, `Figure 1–2`)**, এবং **P3 (Editorial/LaTeX)** কাজের বিস্তারিত [`TODO.md`](file:///home/ai_root/Project/progati_ai/pragati_ai/Research/Paper_Feedback_From_Journal/fix_problem_form_journal_feedback_oneByone/gemini/TODO.md)-এর Task 9–15-এ ট্র্যাক করা হয়েছে (ইউজারের নির্দেশনার অপেক্ষায়)।
 
 ---
 

@@ -53,49 +53,60 @@ class McpSecurityService
         // Start measuring AI analysis response time
         $startTime = microtime(true);
         $ai = null;
-        self::$liveStats['ai_calls']++;
+        $parseStatus = 'unparseable';
+        $aiEnabled = (bool) config('services.minimax.ai_enabled', true);
 
-        /*
-         * Problem 6 fix: only pseudonymised identifiers cross the outbound
-         * boundary (raw values stay in local logs/Redis). Counts unchanged.
-         */
-        $outbound = \App\Services\PrivacyService::context($data);
+        if ($aiEnabled) {
+            self::$liveStats['ai_calls']++;
 
-        try {
-            if ($driver === 'mcp') {
-                // Problem 3: protocol-conformant MCP path
-                // Laravel -> McpClient (JSON-RPC 2.0) -> /api/mcp -> analyze_login_risk tool -> LLM
-                $verdict = \App\Mcp\McpClient::make()->callTool('analyze_login_risk', $outbound);
-            } else {
-                // Direct LLM API path (baseline for the ablation study)
-                $verdict = json_decode(\App\Mcp\MiniMaxClient::chat(
-                    \App\Mcp\SecurityPrompt::system(),
-                    \App\Mcp\SecurityPrompt::user($outbound)
-                ), true);
-            }
+            /*
+             * Problem 6 fix: only pseudonymised identifiers cross the outbound
+             * boundary (raw values stay in local logs/Redis). Counts unchanged.
+             */
+            $outbound = \App\Services\PrivacyService::context($data);
 
-            // Parse + validate the AI verdict (null => AI unavailable)
-            $ai = self::parseAiResponse(is_array($verdict) ? json_encode($verdict) : null);
+            try {
+                if ($driver === 'mcp') {
+                    // Problem 3: protocol-conformant MCP path
+                    // Laravel -> McpClient (JSON-RPC 2.0) -> /api/mcp -> analyze_login_risk tool -> LLM
+                    $verdict = \App\Mcp\McpClient::make()->callTool('analyze_login_risk', $outbound);
+                } else {
+                    // Direct LLM API path (baseline for the ablation study)
+                    $verdict = json_decode(\App\Mcp\MiniMaxClient::chat(
+                        \App\Mcp\SecurityPrompt::system(),
+                        \App\Mcp\SecurityPrompt::user($outbound)
+                    ), true);
+                }
 
-            if ($ai === null) {
-                self::$liveStats['ai_invalid']++;
+                // Parse + validate the AI verdict (null => AI unavailable)
+                $ai = self::parseAiResponse(is_array($verdict) ? json_encode($verdict) : null);
 
-                Log::warning('[MCP Security] Invalid AI response, falling back to rules', [
-                    'raw_response' => is_string($verdict) ? mb_substr($verdict, 0, 300) : json_encode($verdict),
+                if ($ai === null) {
+                    self::$liveStats['ai_invalid']++;
+                    $parseStatus = 'unparseable';
+
+                    Log::warning('[MCP Security] Invalid AI response, falling back to rules', [
+                        'raw_response' => is_string($verdict) ? mb_substr($verdict, 0, 300) : json_encode($verdict),
+                    ]);
+                } else {
+                    $parseStatus = 'valid';
+                }
+
+            } catch (\Exception $e) {
+                self::$liveStats['ai_errors']++;
+                $parseStatus = 'transport_error';
+
+                Log::error('[MCP Security] Error analyzing login', [
+                    'error' => $e->getMessage(),
+                    'ip' => $data['ip'],
+                    'email' => $data['email'],
+                    'driver' => $driver,
                 ]);
+                // AI unavailable -> deterministic rule fallback (tiered handling in middleware)
+                $ai = null;
             }
-
-        } catch (\Exception $e) {
-            self::$liveStats['ai_errors']++;
-
-            Log::error('[MCP Security] Error analyzing login', [
-                'error' => $e->getMessage(),
-                'ip' => $data['ip'],
-                'email' => $data['email'],
-                'driver' => $driver,
-            ]);
-            // AI unavailable -> deterministic rule fallback (tiered handling in middleware)
-            $ai = null;
+        } else {
+            $parseStatus = config('services.minimax.deterministic_hybrid', false) ? 'deterministic_hybrid' : 'not_called';
         }
 
         $responseTimeMs = round((microtime(true) - $startTime) * 1000, 2);
@@ -103,8 +114,16 @@ class McpSecurityService
         // Fuse rule score + AI verdict into the final decision
         $mcp = self::fuseDecision($ai, $ruleScore);
 
-        // Risk-adaptive policy when the AI layer was unavailable (Problem 2 fix)
-        $mcp = self::applyDegradedPolicy($mcp);
+        if (config('services.minimax.deterministic_hybrid', false)) {
+            $mcp['degraded_mode'] = null;
+            $mcp['source'] = 'deterministic_hybrid';
+        } else {
+            // Risk-adaptive policy when the AI layer was unavailable (Problem 2 fix)
+            $mcp = self::applyDegradedPolicy($mcp);
+        }
+        $mcp['model_called'] = $aiEnabled;
+        $mcp['raw_ai_score'] = $ai['risk_score'] ?? null;
+        $mcp['parse_status'] = $parseStatus;
 
         Log::info('[MCP Security] Analysis result', [
             'mcp' => $mcp,

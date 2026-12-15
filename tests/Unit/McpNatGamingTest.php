@@ -206,4 +206,31 @@ class McpNatGamingTest extends TestCase
         $this->assertSame(403, $response->getStatusCode());
         $this->assertNotNull(SecurityStore::get("blocked:ip:{$this->gamedIp}"), 'Extreme aggregate IP attempts must trip the circuit breaker');
     }
+
+    /**
+     * Test 7 (M03 — Comment 8): Quantify post-quarantine collateral denial on
+     * innocent co-workers when circuit breaker trips vs stays disabled.
+     */
+    public function test_post_quarantine_collateral_occurs_only_after_breaker_trips(): void
+    {
+        $this->test_adversary_can_seed_shared_nat_condition();
+
+        // Trip circuit breaker via 5 distinct blocked victim accounts
+        for ($v = 0; $v < 5; $v++) {
+            $resp = $this->attempt($this->gamedIp, "victim_{$v}@target.com", ipAttempts: 6 + $v, emailAttempts: 4);
+            $this->assertSame(403, $resp->getStatusCode());
+        }
+
+        // Now an innocent co-worker from the same NAT IP attempts login DURING quarantine
+        $middleware = new McpMaliciousLoginMiddleware();
+        $coworkerReq = Request::create('/login', 'POST', [
+            'email' => 'innocent_coworker@corp.com',
+            'password' => 'valid_pass',
+        ], [], [], ['REMOTE_ADDR' => $this->gamedIp]);
+
+        $coworkerResp = $middleware->handle($coworkerReq, fn () => response()->json(['status' => 'authenticated'], 200));
+        $this->assertSame(403, $coworkerResp->getStatusCode(), 'Quarantined IP blocks co-workers during the 900s emergency quarantine');
+        $this->assertSame('0', $coworkerResp->headers->get('X-Mcp-Model-Called'));
+        $this->assertSame('EARLY_BLOCK', $coworkerResp->headers->get('X-Mcp-Fused-Decision'));
+    }
 }

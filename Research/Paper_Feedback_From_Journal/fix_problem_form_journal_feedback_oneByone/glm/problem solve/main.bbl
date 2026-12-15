@@ -1,0 +1,201 @@
+\begin{thebibliography}{10}
+\providecommand{\url}[1]{{#1}}
+\providecommand{\urlprefix}{URL }
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{DOI~\discretionary{}{}{}#1}\else
+  \providecommand{\doi}{DOI~\discretionary{}{}{}\begingroup
+  \urlstyle{rm}\Url}\fi
+
+\bibitem{acharya2026formal}
+Acharya, N., Gupta, G.K.: A formal security framework for mcp-based ai agents:
+  Threat taxonomy, verification models, and defense mechanisms.
+\newblock arXiv preprint arXiv:2604.05969  (2026)
+
+\bibitem{ahmed2025consensus}
+Ahmed, S., et~al.: Consensus hybrid ensemble machine learning for intrusion
+  detection with explainable ai.
+\newblock Journal of Network and Computer Applications \textbf{235}, 104,091
+  (2025)
+
+\bibitem{akande2025rl}
+Akande, J.O., Ako, A.M., Iyaniwura, A.A., Soleye, S.L., Ezra, N.: Reinforcement
+  learning for dynamic rate limiting in api security.
+\newblock International Journal of Innovative Science and Research Technology
+  \textbf{10}(12), 1794--1803 (2025)
+
+\bibitem{ali2023xai}
+Ali, S., et~al.: Explainable ai for cybersecurity: Opportunities and
+  challenges.
+\newblock IEEE Transactions on Dependable and Secure Computing \textbf{20}(2),
+  1800--1815 (2023)
+
+\bibitem{alva2026agentic}
+Alva, L.R., Pandey, B.: Agentic ai systems in the age of generative models:
+  architectures, cloud scalability, and real-world applications.
+\newblock Artificial Intelligence Review \textbf{59}(88) (2026)
+
+\bibitem{anthropic2024mcp}
+{Anthropic}: Model context protocol (mcp) specification.
+\newblock \url{https://modelcontextprotocol.io/} (2024)
+
+\bibitem{arreche2024exai}
+Arreche, O., Guntur, T.R., Roberts~Gold, J.W., Abdallah, M.: E-xai: Evaluating
+  black-box explainable ai frameworks for network intrusion detection.
+\newblock IEEE Access \textbf{12}, 23,954--23,988 (2024)
+
+\bibitem{bhatt2025etdi}
+Bhatt, A., et~al.: Securing the model context protocol: Enhanced tool
+  definition interface (etdi) against tool squatting and rug pull attacks.
+\newblock Journal of AI Security and Systems \textbf{12}(3), 245--261 (2025)
+
+\bibitem{capuano2022xai}
+Capuano, N., Fenza, G., Gallo, V., Loia, V.: Explainable artificial
+  intelligence in cybersecurity: A survey.
+\newblock IEEE Access \textbf{10}, 93,575--93,600 (2022)
+
+\bibitem{chen2025behavioral}
+Chen, M., Li, N., Li, Y., Zhang, B., Xiao, Y., Wang, T., Lu, Z.: Research and
+  implementation of an authentication system fusing physical layer and
+  behavioral fingerprinting for power systems.
+\newblock Journal of Electrical Engineering \& Technology  (2025)
+
+\bibitem{errico2025securing}
+Errico, H., Ngiam, J., Sojan, S.: Securing the model context protocol (mcp):
+  Risks, controls, and governance.
+\newblock arXiv preprint arXiv:2511.20920  (2025)
+
+\bibitem{gemini2024report}
+{Google DeepMind}: Gemini: A family of highly capable multimodal models.
+\newblock \url{https://deepmind.google/technologies/gemini/} (2024)
+
+\bibitem{nist80063b}
+Grassi, P.A., Fenton, J.L., Newton, E.M., Perlner, R.A., Regenscheid, A.R.,
+  Burr, W.E., Richer, J.P.: Digital identity guidelines: Authentication and
+  lifecycle management (nist sp 800-63b).
+\newblock Tech. rep., National Institute of Standards and Technology (2017)
+
+\bibitem{guan2026scalable}
+Guan, B.: Designing scalable rate limiting systems: Algorithms, architecture,
+  and distributed solutions.
+\newblock arXiv preprint arXiv:2602.11741  (2026)
+
+\bibitem{hou2025mcp}
+Hou, X., Zhao, Y., Wang, S., Wang, H.: Model context protocol (mcp): Landscape,
+  security threats, and future research directions.
+\newblock arXiv preprint arXiv:2503.23278  (2025)
+
+\bibitem{jetbrains2025php}
+{JetBrains Blog}: The state of php 2025 (2025)
+
+\bibitem{kalutharage2023ensemble}
+Kalutharage, H.D.K.I., et~al.: Utilizing ensemble learning and xai for
+  performance improvements in iot network attack detection.
+\newblock In: International Workshop on Cyber-Physical Security and Critical
+  Infrastructures Protection (CPS4CIP / ESORICS Workshops), pp. 1--15.
+  Springer, Cham (2023)
+
+\bibitem{krishnan2021adaptive}
+Krishnan, R., Rao, P.: Adaptive thresholding in api rate limiting: Challenges
+  and approaches.
+\newblock International Journal of Computer Networks and Communications
+  \textbf{13}(2), 67--84 (2021)
+
+\bibitem{kuppa2021blackbox}
+Kuppa, A., Le-Khac, N.A.: Black box attacks on explainable artificial
+  intelligence (xai) methods in cyber security.
+\newblock In: Proceedings of the International Joint Conference on Neural
+  Networks (IJCNN), pp. 1--8. IEEE (2021)
+
+\bibitem{lyu2025multiobjective}
+Lyu, N., Wang, Y., Cheng, Z., Zhang, Q., Chen, F.: Multi-objective adaptive
+  rate limiting in microservices using deep reinforcement learning.
+\newblock arXiv preprint arXiv:2511.03279  (2025)
+
+\bibitem{moustafa2023xai}
+Moustafa, N., Koroniotis, N., Keshk, M., Zomaya, A.Y., Tari, Z.: Explainable
+  intrusion detection for cyber defences in the internet of things:
+  Opportunities and solutions.
+\newblock IEEE Communications Surveys \& Tutorials \textbf{25}(3), 1895--1924
+  (2023)
+
+\bibitem{narajala2025mcp}
+Narajala, V.S.: Enterprise-grade security for the model context protocol (mcp):
+  Frameworks and mitigation strategies.
+\newblock arXiv preprint arXiv:2504.08623  (2025)
+
+\bibitem{narayan2025mcp}
+Narayan, O.: A comprehensive security framework for the model context protocol
+  (mcp) in multi-agent ai systems.
+\newblock In: Proceedings of the IEEE International Conference on Cyber
+  Security. IEEE (2025)
+
+\bibitem{nguyen2021drl}
+Nguyen, T.T., Reddi, V.J.: Deep reinforcement learning for cybersecurity.
+\newblock IEEE Transactions on Neural Networks and Learning Systems
+  \textbf{32}(9), 3779--3799 (2021)
+
+\bibitem{otoom2023brute}
+Otoom, A.F., Eleisah, W., Abdallah, E.E.: Deep learning for accurate detection
+  of brute force attacks on iot networks.
+\newblock Procedia Computer Science \textbf{220}, 291--298 (2023)
+
+\bibitem{owasp2021auth}
+{OWASP Foundation}: Owasp top 10:2021 -- a07 identification and authentication
+  failures.
+\newblock
+  \url{https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/}
+  (2021)
+
+\bibitem{pawlicki2024advanced}
+Pawlicki, M., Nowak, A., Krawczyk, B.: Advanced explainable ai techniques for
+  real-time cybersecurity threat detection.
+\newblock IEEE Transactions on Dependable and Secure Computing  (2024)
+
+\bibitem{radosevich2025mcp}
+Radosevich, B., Halloran, J.: Mcp safety audit: Llms with the model context
+  protocol allow major security exploits.
+\newblock arXiv preprint arXiv:2504.03767  (2025)
+
+\bibitem{rastogi2025trust}
+Rastogi, N., Pant, S., Dhanuka, D., Saxena, A., Mairal, P.: Too much to trust?
+  measuring the security and cognitive impacts of explainability in ai-driven
+  socs.
+\newblock In: Proceedings of the ACM Conference on Computer and Communications
+  Security (CCS). ACM (2025)
+
+\bibitem{sarker2024xai}
+Sarker, I.H., Janicke, H., Mohsin, A., Gill, A., Maglaras, L.: Explainable ai
+  for cybersecurity automation, intelligence and trustworthiness in digital
+  twin: Methods, taxonomy, challenges and prospects.
+\newblock ICT Express \textbf{10}(4), 935--958 (2024)
+
+\bibitem{sharma2025hybrid}
+Sharma, P., et~al.: Enhancing cybersecurity with machine learning: A hybrid
+  approach for anomaly detection and threat prediction.
+\newblock Mesopotamian Journal of CyberSecurity \textbf{5}(1), 88--101 (2025)
+
+\bibitem{sohail2025intelligent}
+Sohail, M.: Intelligent threat detection and prevention in rest apis using
+  machine learning.
+\newblock International Journal of Science and Research Archive \textbf{15}(2),
+  012--027 (2025)
+
+\bibitem{vinay2025ml}
+Vinay, S., Manoj, R.: Ml and dl powered behavioral authentication using typing
+  and login risk data.
+\newblock In: Proceedings of the 2025 International Conference on
+  Communication, Computer, and Information Technology (IC3IT), pp. 1--6. IEEE
+  (2025)
+
+\bibitem{wali2025rf}
+Wali, S., Farrukh, Y.A., Khan, I.: Explainable ai and random forest based
+  reliable intrusion detection system.
+\newblock Computers \& Security \textbf{157}, 104,542 (2025)
+
+\bibitem{zhang2022xai}
+Zhang, Z., Al~Hamadi, H., Damiani, E., Yeun, C.Y., Taher, F.: Explainable
+  artificial intelligence applications in cyber security: State-of-the-art in
+  research.
+\newblock IEEE Access \textbf{10}, 93,104--93,139 (2022)
+
+\end{thebibliography}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pragati Life AI Assistant</title>
+  <title>Unisoft AI Assistant</title>
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <!-- Bootstrap 5 CSS -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -274,7 +274,7 @@
                 </div>
               </div>
               <div>
-                <h6 class="mb-0 fw-bold text-dark">Pragati AI Assistant</h6>
+                <h6 class="mb-0 fw-bold text-dark">Unisoft AI Assistant</h6>
                 <div class="online-badge">
                   <span class="online-dot"></span> Online Now
                 </div>
@@ -302,8 +302,17 @@
 
           <!-- Input Area -->
           <div class="chat-input-area">
-            <form id="chatForm" class="d-flex gap-3 align-items-center">
-              <input type="text" id="userInput" class="form-control form-control-custom" placeholder="Type your message here..." autocomplete="off">
+            <div id="imagePreviewWrap" class="d-none mb-2 d-flex align-items-center gap-2 p-2 rounded-3" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);">
+              <img id="imagePreviewThumb" src="" alt="Preview" style="width: 44px; height: 44px; object-fit: cover; border-radius: 8px;">
+              <span id="imagePreviewName" class="small text-white text-truncate flex-grow-1"></span>
+              <button type="button" id="removeImageBtn" class="btn btn-sm btn-outline-light rounded-circle" style="width: 28px; height: 28px; padding: 0;">&times;</button>
+            </div>
+            <form id="chatForm" class="d-flex gap-2 align-items-center">
+              <input type="file" id="imageInput" accept="image/png,image/jpeg,image/webp" class="d-none">
+              <button type="button" id="attachBtn" title="Upload image (bill, policy, or package)" class="btn btn-outline-light rounded-circle d-flex align-items-center justify-content-center" style="width: 48px; height: 48px; flex-shrink: 0;">
+                <i class="fas fa-image fs-5"></i>
+              </button>
+              <input type="text" id="userInput" class="form-control form-control-custom" placeholder="Type your message or upload an image..." autocomplete="off">
               <button type="submit" class="btn btn-success rounded-circle d-flex align-items-center justify-content-center shadow-lg" style="width: 54px; height: 54px; flex-shrink: 0;">
                 <i class="fas fa-paper-plane fs-5"></i>
               </button>
@@ -320,14 +329,54 @@
     const chatForm = document.getElementById('chatForm');
     const userInput = document.getElementById('userInput');
     const typingIndicator = document.getElementById('typingIndicator');
+    const imageInput = document.getElementById('imageInput');
+    const attachBtn = document.getElementById('attachBtn');
+    const imagePreviewWrap = document.getElementById('imagePreviewWrap');
+    const imagePreviewThumb = document.getElementById('imagePreviewThumb');
+    const imagePreviewName = document.getElementById('imagePreviewName');
+    const removeImageBtn = document.getElementById('removeImageBtn');
 
     let messages = [];
+    let selectedImageFile = null;
+    let selectedImagePreviewUrl = null;
+
+    attachBtn.addEventListener('click', () => imageInput.click());
+
+    imageInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        alert('Image size must be 5MB or less.');
+        imageInput.value = '';
+        return;
+      }
+      selectedImageFile = file;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        selectedImagePreviewUrl = ev.target.result;
+        imagePreviewThumb.src = selectedImagePreviewUrl;
+        imagePreviewName.textContent = file.name;
+        imagePreviewWrap.classList.remove('d-none');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function clearSelectedImage() {
+      selectedImageFile = null;
+      selectedImagePreviewUrl = null;
+      imageInput.value = '';
+      imagePreviewThumb.src = '';
+      imagePreviewName.textContent = '';
+      imagePreviewWrap.classList.add('d-none');
+    }
+
+    removeImageBtn.addEventListener('click', clearSelectedImage);
 
     // Initialize
     window.onload = () => {
       loadHistory();
       if (messages.length === 0) {
-        addMessage('assistant', "Hello! I am Pragati Life's AI Assistant. I can help you with premium calculations, policy details, or claim processes. How can I help you today?");
+        addMessage('assistant', "Hello! I am Unisoft AI Assistant. I can help you with premium calculations, policy details, or claim processes. How can I help you today?");
       } else {
         renderMessages();
       }
@@ -345,7 +394,9 @@
     }
 
     function saveHistory() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+      // Omit large base64 previews from localStorage to avoid quota errors
+      const compact = messages.map(m => ({ role: m.role, content: m.content, timestamp: m.timestamp }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
     }
 
     function renderMessages() {
@@ -353,19 +404,35 @@
       messages.forEach(msg => {
         const div = document.createElement('div');
         div.className = `message ${msg.role === 'user' ? 'message-user' : 'message-ai'}`;
-        div.innerHTML = `
-          <div style="white-space: pre-wrap;">${msg.content}</div>
-          <span class="timestamp">${new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-        `;
+
+        if (msg.imageUrl) {
+          const img = document.createElement('img');
+          img.src = msg.imageUrl;
+          img.alt = 'Uploaded image';
+          img.style.cssText = 'max-width: 220px; max-height: 180px; border-radius: 10px; display: block; margin-bottom: 8px; object-fit: cover;';
+          div.appendChild(img);
+        }
+
+        const textDiv = document.createElement('div');
+        textDiv.style.whiteSpace = 'pre-wrap';
+        textDiv.textContent = msg.content;
+        div.appendChild(textDiv);
+
+        const ts = document.createElement('span');
+        ts.className = 'timestamp';
+        ts.textContent = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        div.appendChild(ts);
+
         chatMessagesEl.appendChild(div);
       });
       chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
     }
 
-    function addMessage(role, content) {
+    function addMessage(role, content, imageUrl = null) {
       messages.push({
         role,
         content,
+        imageUrl,
         timestamp: new Date().toISOString()
       });
       renderMessages();
@@ -377,29 +444,56 @@
     };
 
     async function handleUserSubmit(text) {
-      if (!text.trim()) return;
-      
-      addMessage('user', text);
+      const trimmed = (text || '').trim();
+      const imageFile = selectedImageFile;
+      const previewUrl = selectedImagePreviewUrl;
+
+      if (!trimmed && !imageFile) return;
+
+      const displayText = trimmed || 'Uploaded an image';
+      addMessage('user', displayText, previewUrl);
       userInput.value = '';
-      
+      clearSelectedImage();
+
       typingIndicator.classList.remove('d-none');
       chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
 
       try {
-        const res = await fetch('/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-          },
-          body: JSON.stringify({ message: text })
-        });
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        let fetchOptions;
 
+        if (imageFile) {
+          const formData = new FormData();
+          if (trimmed) formData.append('message', trimmed);
+          formData.append('image', imageFile);
+          fetchOptions = {
+            method: 'POST',
+            headers: {
+              'Accept': 'application/json',
+              'X-CSRF-TOKEN': csrfToken
+            },
+            body: formData
+          };
+        } else {
+          fetchOptions = {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'X-CSRF-TOKEN': csrfToken
+            },
+            body: JSON.stringify({ message: trimmed })
+          };
+        }
+
+        const res = await fetch('/chat', fetchOptions);
         const data = await res.json();
         typingIndicator.classList.add('d-none');
-        
+
         if (data.reply) {
           addMessage('assistant', data.reply);
+        } else if (data.message) {
+          addMessage('assistant', data.message);
         } else {
           addMessage('assistant', "I'm having a little trouble connecting to my servers right now. Please try again in a moment.");
         }

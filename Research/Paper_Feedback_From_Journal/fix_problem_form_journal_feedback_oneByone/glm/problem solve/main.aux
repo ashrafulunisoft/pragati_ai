@@ -1,0 +1,141 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyperFirstAtBeginDocument{\AtBeginDocument}
+\HyperFirstAtBeginDocument{\ifx\hyper@anchor\@undefined
+\global\let\oldcontentsline\contentsline
+\gdef\contentsline#1#2#3#4{\oldcontentsline{#1}{#2}{#3}}
+\global\let\oldnewlabel\newlabel
+\gdef\newlabel#1#2{\newlabelxx{#1}#2}
+\gdef\newlabelxx#1#2#3#4#5#6{\oldnewlabel{#1}{{#2}{#3}}}
+\AtEndDocument{\ifx\hyper@anchor\@undefined
+\let\contentsline\oldcontentsline
+\let\newlabel\oldnewlabel
+\fi}
+\fi}
+\global\let\hyper@last\relax 
+\gdef\HyperFirstAtBeginDocument#1{#1}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{owasp2021auth}
+\citation{jetbrains2025php}
+\citation{kuppa2021blackbox,rastogi2025trust}
+\citation{anthropic2024mcp}
+\citation{nist80063b}
+\citation{owasp2021auth}
+\citation{krishnan2021adaptive,guan2026scalable}
+\citation{akande2025rl,lyu2025multiobjective,nguyen2021drl}
+\citation{sohail2025intelligent,otoom2023brute}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{2}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{1}{2}{Introduction}{section.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{Architectural Framing (Systems-Engineering Composition).}{2}{section*.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2}Related Work}{2}{section.2}\protected@file@percent }
+\newlabel{sec:related}{{2}{2}{Related Work}{section.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Adaptive Rate Limiting and Brute-Force Defense}{2}{subsection.2.1}\protected@file@percent }
+\citation{chen2025behavioral,vinay2025ml,sharma2025hybrid}
+\citation{ahmed2025consensus,wali2025rf,kalutharage2023ensemble}
+\citation{zhang2022xai,ali2023xai,moustafa2023xai,capuano2022xai,sarker2024xai}
+\citation{arreche2024exai}
+\citation{pawlicki2024advanced}
+\citation{kuppa2021blackbox}
+\citation{rastogi2025trust}
+\citation{anthropic2024mcp}
+\citation{alva2026agentic}
+\citation{hou2025mcp,radosevich2025mcp,narajala2025mcp,errico2025securing,narayan2025mcp,acharya2026formal,bhatt2025etdi}
+\citation{gemini2024report}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Behavioral and Hybrid Authentication}{3}{subsection.2.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Explainable AI (XAI) in Cybersecurity}{3}{subsection.2.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Model Context Protocol (MCP) Security}{3}{subsection.2.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Methodology and Architecture}{3}{section.3}\protected@file@percent }
+\newlabel{sec:arch}{{3}{3}{Methodology and Architecture}{section.3}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces HySA-MCP High-Level System Architecture showing the Redis fast path, bounded decision fusion, degraded failover, and optional MCP JSON-RPC\nobreakspace  {}2.0 escalation.}}{4}{figure.1}\protected@file@percent }
+\newlabel{fig:arch}{{1}{4}{HySA-MCP High-Level System Architecture showing the Redis fast path, bounded decision fusion, degraded failover, and optional MCP JSON-RPC~2.0 escalation}{figure.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Telemetry Sanitization and Fixed-Window Set-Level Counters}{4}{subsection.3.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Redis Counter Update-Sequence Semantics Across Request Outcomes.}}{4}{table.1}\protected@file@percent }
+\newlabel{tab:counters}{{1}{4}{Redis Counter Update-Sequence Semantics Across Request Outcomes}{table.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Bounded Decision Fusion and Terminal HTTP\nobreakspace  {}428 Enforcement}{4}{subsection.3.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Detailed Request Classification and Enforcement Flowchart (including HTTP\nobreakspace  {}428 step-up and degraded HTTP\nobreakspace  {}429 paths).}}{5}{figure.2}\protected@file@percent }
+\newlabel{fig:flow}{{2}{5}{Detailed Request Classification and Enforcement Flowchart (including HTTP~428 step-up and degraded HTTP~429 paths)}{figure.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces End-to-End Sequence Diagram illustrating fast-path allow, MCP tool invocation, HTTP\nobreakspace  {}428 step-up verification, and degraded failover.}}{6}{figure.3}\protected@file@percent }
+\newlabel{fig:seq}{{3}{6}{End-to-End Sequence Diagram illustrating fast-path allow, MCP tool invocation, HTTP~428 step-up verification, and degraded failover}{figure.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Tiered Degraded Policy and Shared-IP NAT Abuse Circuit Breaker}{6}{subsection.3.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Bounded Decision Fusion (F1--F4) and Tiered Degraded Policy Matrix.}}{7}{table.2}\protected@file@percent }
+\newlabel{tab:fusion_matrix}{{2}{7}{Bounded Decision Fusion (F1--F4) and Tiered Degraded Policy Matrix}{table.2}{}}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces HySA-MCP Hybrid Request Classification and Enforcement}}{7}{algorithm.1}\protected@file@percent }
+\newlabel{alg:fusion}{{1}{7}{Bounded Decision Fusion and Terminal HTTP~428 Enforcement}{algorithm.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}Experimental Setup and Benchmark Justification}{8}{section.4}\protected@file@percent }
+\newlabel{sec:setup}{{4}{8}{Experimental Setup and Benchmark Justification}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Synthetic Benchmark Methodology Justification}{8}{subsection.4.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Scenario Taxonomy and Feature-Scope Disclosure}{8}{subsection.4.2}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Behavioral Evaluation Scenario Suite.}}{8}{table.3}\protected@file@percent }
+\newlabel{tab:scenarios}{{3}{8}{Behavioral Evaluation Scenario Suite}{table.3}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Experimental Evaluation}{9}{section.5}\protected@file@percent }
+\newlabel{sec:eval}{{5}{9}{Experimental Evaluation}{section.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Matched 186-Event Comparison and MCP Framing Overhead}{9}{subsection.5.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Matched 186-Event Evaluation (\texttt  {seed=42}: 137 Attacks, 49 Legitimate).}}{9}{table.4}\protected@file@percent }
+\newlabel{tab:matched186}{{4}{9}{Matched 186-Event Evaluation (\texttt {seed=42}: 137 Attacks, 49 Legitimate)}{table.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Controlled LLM-Isolation Ablation (\texttt  {deterministic\_hybrid})}{9}{subsection.5.2}\protected@file@percent }
+\newlabel{sec:ablation}{{5.2}{9}{Controlled LLM-Isolation Ablation (\texttt {deterministic\_hybrid})}{subsection.5.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Controlled LLM-Isolation Ablation (\texttt  {eval-off-20261201\_070023} vs. Live Gemini Direct).}}{9}{table.5}\protected@file@percent }
+\newlabel{tab:isolation}{{5}{9}{Controlled LLM-Isolation Ablation (\texttt {eval-off-20261201\_070023} vs. Live Gemini Direct)}{table.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Multi-Seed Statistical Rigor and Live-Model Variance}{10}{subsection.5.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Statistical Summary with 2,000-Sample Bootstrap 95\% CIs and Wilson FPR Bounds.}}{10}{table.6}\protected@file@percent }
+\newlabel{tab:multiseed}{{6}{10}{Statistical Summary with 2,000-Sample Bootstrap 95\% CIs and Wilson FPR Bounds}{table.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{Live-Model Variability Disclosure.}{10}{section*.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Concurrency, Post-Block DoS Rejection, and Empirical Redis Memory}{10}{subsection.5.4}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces End-to-End Concurrency Benchmark Across Operational Paths (\texttt  {pcntl\_fork}).}}{11}{table.7}\protected@file@percent }
+\newlabel{tab:concurrency}{{7}{11}{End-to-End Concurrency Benchmark Across Operational Paths (\texttt {pcntl\_fork})}{table.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.5}Three-Topology NAT and Circuit-Breaker Trade-Offs}{11}{subsection.5.5}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Three-Topology NAT Security--Availability Trade-Off Matrix.}}{11}{table.8}\protected@file@percent }
+\newlabel{tab:nat_matrix}{{8}{11}{Three-Topology NAT Security--Availability Trade-Off Matrix}{table.8}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {6}Threat Model, MCP Security, and Red-Team Clarifications}{11}{section.6}\protected@file@percent }
+\newlabel{sec:threat}{{6}{11}{Threat Model, MCP Security, and Red-Team Clarifications}{section.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{MCP-Specific Threat Mitigations.}{11}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Enterprise NAT Quarantine DoS Mitigation.}{12}{section*.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {7}Scope Boundaries and Future Work}{12}{section.7}\protected@file@percent }
+\newlabel{sec:limitations}{{7}{12}{Scope Boundaries and Future Work}{section.7}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {8}Conclusion}{12}{section.8}\protected@file@percent }
+\newlabel{sec:conclusion}{{8}{12}{Conclusion}{section.8}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {A}MCP Tool Schema and Prompt Template}{12}{appendix.A}\protected@file@percent }
+\newlabel{app:schema}{{A}{12}{MCP Tool Schema and Prompt Template}{appendix.A}{}}
+\newlabel{lst:schema}{{1}{12}{Verbatim \texttt {analyze\_login\_risk} JSON Schema}{lstlisting.1}{}}
+\@writefile{lol}{\contentsline {lstlisting}{\numberline {1}Verbatim \texttt  {analyze\_login\_risk} JSON Schema.}{12}{lstlisting.1}\protected@file@percent }
+\bibstyle{spmpsci}
+\bibdata{references}
+\bibcite{acharya2026formal}{1}
+\bibcite{ahmed2025consensus}{2}
+\bibcite{akande2025rl}{3}
+\bibcite{ali2023xai}{4}
+\bibcite{alva2026agentic}{5}
+\bibcite{anthropic2024mcp}{6}
+\bibcite{arreche2024exai}{7}
+\bibcite{bhatt2025etdi}{8}
+\bibcite{capuano2022xai}{9}
+\bibcite{chen2025behavioral}{10}
+\bibcite{errico2025securing}{11}
+\bibcite{gemini2024report}{12}
+\bibcite{nist80063b}{13}
+\bibcite{guan2026scalable}{14}
+\bibcite{hou2025mcp}{15}
+\newlabel{lst:prompt}{{2}{13}{Fenced \texttt {SecurityPrompt::user()} Template}{lstlisting.2}{}}
+\@writefile{lol}{\contentsline {lstlisting}{\numberline {2}Fenced \texttt  {SecurityPrompt::user()} Template.}{13}{lstlisting.2}\protected@file@percent }
+\bibcite{jetbrains2025php}{16}
+\bibcite{kalutharage2023ensemble}{17}
+\bibcite{krishnan2021adaptive}{18}
+\bibcite{kuppa2021blackbox}{19}
+\bibcite{lyu2025multiobjective}{20}
+\bibcite{moustafa2023xai}{21}
+\bibcite{narajala2025mcp}{22}
+\bibcite{narayan2025mcp}{23}
+\bibcite{nguyen2021drl}{24}
+\bibcite{otoom2023brute}{25}
+\bibcite{owasp2021auth}{26}
+\bibcite{pawlicki2024advanced}{27}
+\bibcite{radosevich2025mcp}{28}
+\bibcite{rastogi2025trust}{29}
+\bibcite{sarker2024xai}{30}
+\bibcite{sharma2025hybrid}{31}
+\bibcite{sohail2025intelligent}{32}
+\bibcite{vinay2025ml}{33}
+\bibcite{wali2025rf}{34}
+\bibcite{zhang2022xai}{35}
+\gdef \@abspage@last{14}

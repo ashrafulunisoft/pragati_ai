@@ -29,7 +29,9 @@ services:
       PMA_PASSWORD: root_password
       UPLOAD_LIMIT: 256M
     ports:
-      - "8080:80"
+      # SECURITY FIX (2026-11-28): was "8080:80" (0.0.0.0 — publicly exposed DB admin).
+      # Now loopback-only; reach it via SSH tunnel: ssh -L 8080:127.0.0.1:8080 <server>
+      - "127.0.0.1:8080:80"
     networks:
       - pragati_ai_network
 

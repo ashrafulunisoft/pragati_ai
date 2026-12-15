@@ -48,19 +48,23 @@ class SecurityEvaluateCommand extends Command
                             {--seed=42 : RNG seed for reproducibility}
                             {--seeds= : comma-separated seeds, e.g. 42,7,123,999,2026 (multi-run mean ± std — Comment 1)}
                             {--legit-users=20 : legitimate users in the legitimate scenario}
-                            {--engine=hysa : Baseline engine: hysa|laravel_throttle|redis_only|rule_based (Comment 6)}
-                            {--driver= : Override MCP driver: direct|mcp (MCP ablation — Comment 6)}';
+                            {--engine=hysa : Baseline engine: hysa|laravel_throttle|redis_only|rule_based|deterministic_hybrid (Comment 6)}
+                            {--driver= : Override MCP driver: direct|mcp (MCP ablation — Comment 6)}
+                            {--circuit-breaker=on : Shared-IP abuse circuit breaker: on|off (M03 NAT ablation)}';
 
     protected $description = 'Run the independent login-security evaluation harness (confusion matrix + metrics per attack scenario)';
 
     private array $results = [];
     private int $alertsFired = 0;
+    public int $throttle429Degraded = 0;
+    public int $throttle429Challenge = 0;
+    private array $allLatencies = [];
 
     public function handle(): int
     {
         $engine = (string) ($this->option('engine') ?? 'hysa');
-        if (!in_array($engine, ['hysa', 'laravel_throttle', 'redis_only', 'rule_based'], true)) {
-            $this->error("Unknown --engine '{$engine}' (hysa|laravel_throttle|redis_only|rule_based)");
+        if (!in_array($engine, ['hysa', 'laravel_throttle', 'redis_only', 'rule_based', 'deterministic_hybrid'], true)) {
+            $this->error("Unknown --engine '{$engine}' (hysa|laravel_throttle|redis_only|rule_based|deterministic_hybrid)");
 
             return 1;
         }
@@ -75,9 +79,27 @@ class SecurityEvaluateCommand extends Command
             config(['services.minimax.driver' => $driver]);
         }
 
+        $cb = (string) ($this->option('circuit-breaker') ?? 'on');
+        if ($cb === 'off') {
+            config([
+                'services.minimax.shared_ip_max_blocked_accounts' => 999999,
+                'services.minimax.shared_ip_max_ip_attempts' => 999999,
+            ]);
+        }
+
         $mode = (string) $this->option('ai');
-        if ($engine === 'rule_based' || $engine === 'laravel_throttle' || $engine === 'redis_only') {
+        config([
+            'services.minimax.ai_enabled' => true,
+            'services.minimax.deterministic_hybrid' => false,
+        ]);
+        if (in_array($engine, ['rule_based', 'laravel_throttle', 'redis_only', 'deterministic_hybrid'], true)) {
             $mode = 'off';
+        }
+        if ($engine === 'rule_based' || $engine === 'deterministic_hybrid') {
+            config(['services.minimax.ai_enabled' => false]);
+        }
+        if ($engine === 'deterministic_hybrid') {
+            config(['services.minimax.deterministic_hybrid' => true]);
         }
 
         if (!in_array($mode, ['off', 'honest', 'adversarial', 'live'], true)) {
@@ -116,8 +138,11 @@ class SecurityEvaluateCommand extends Command
             // Per-run reset: results, alert counter and live AI observability
             $this->results = [];
             $this->alertsFired = 0;
+            $this->allLatencies = [];
             McpSecurityService::$liveStats = ['ai_calls' => 0, 'ai_invalid' => 0, 'ai_errors' => 0];
 
+            $this->throttle429Degraded = 0;
+            $this->throttle429Challenge = 0;
             mt_srand($seed);
             $this->configureAi($mode);
 
@@ -132,8 +157,9 @@ class SecurityEvaluateCommand extends Command
              * subset keeps ONE continuous RNG stream across the selected
              * scenarios, exactly like a single full run.
              */
+            $extraScenarios = ['nat_post_quarantine', 'nat_residential', 'nat_enterprise_expiry', 'nat_proxy', 'legit_anomalous'];
             $selected = $only === 'all'
-                ? null
+                ? array_values(array_diff(array_keys($scenarios), $extraScenarios))
                 : array_map('trim', explode(',', $only));
 
             foreach ($scenarios as $key => $builder) {
@@ -170,6 +196,9 @@ class SecurityEvaluateCommand extends Command
         match ($mode) {
             'off' => Http::fake(fn () => throw new \Exception('ai unavailable (mode: off)')),
             'honest' => Http::fake(function ($request) {
+                if (str_contains($request->url(), '/api/mcp')) {
+                    return $this->dispatchInProcessMcp($request);
+                }
                 // A competent analyst reading ONLY the prompt context.
                 // Heuristic on the context fields - never touches ground truth.
                 $prompt = $request->data()['messages'][1]['content'] ?? '';
@@ -184,13 +213,41 @@ class SecurityEvaluateCommand extends Command
                     'recommended_action' => $malicious ? 'block_ip' : 'monitor',
                 ])]]]], 200);
             }),
-            'adversarial' => Http::fake(fn () => Http::response(['choices' => [['message' => ['content' => json_encode([
-                'decision' => 'SAFE', 'attack_type' => 'normal_user',
-                'risk_score' => 0, 'confidence' => 1.0, 'recommended_action' => 'monitor',
-            ])]]]], 200)),
+            'adversarial' => Http::fake(function ($request) {
+                if (str_contains($request->url(), '/api/mcp')) {
+                    return $this->dispatchInProcessMcp($request);
+                }
+                return Http::response(['choices' => [['message' => ['content' => json_encode([
+                    'decision' => 'SAFE', 'attack_type' => 'normal_user',
+                    'risk_score' => 0, 'confidence' => 1.0, 'recommended_action' => 'monitor',
+                ])]]]], 200);
+            }),
             'live' => null, // real MiniMax API via configured key
             default => null,
         };
+    }
+
+    private function dispatchInProcessMcp($request)
+    {
+        $req = Request::create(
+            '/api/mcp',
+            'POST',
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_AUTHORIZATION' => 'Bearer '.(string) config('services.minimax.mcp_server_token'),
+            ],
+            $request->body()
+        );
+        $resp = app(\App\Http\Controllers\Mcp\McpServerController::class)->__invoke($req);
+
+        return Http::response(
+            $resp->getContent() === '' ? null : json_decode((string) $resp->getContent(), true),
+            $resp->getStatusCode(),
+            $resp->headers->all()
+        );
     }
 
     private function promptField(string $prompt, string $field): int
@@ -265,6 +322,17 @@ class SecurityEvaluateCommand extends Command
              * to test evasion of source-level blocking.
              */
             'nat_gaming' => fn () => $this->genNatGaming(),
+            /*
+             * M03 (Comment 8): Post-quarantine NAT availability scenario.
+             * Phase 1: 3 legitimate NAT-seeding logins.
+             * Phase 2: 30 attack attempts (10 victims x 3) triggering circuit breaker quarantine.
+             * Phase 3: 10 legitimate co-worker attempts DURING quarantine + 5 recovery attempts AFTER quarantine expires.
+             */
+            'nat_post_quarantine' => fn () => $this->genNatPostQuarantine(),
+            'nat_residential' => fn () => $this->genNatResidential(),
+            'nat_enterprise_expiry' => fn () => $this->genNatEnterpriseExpiry(),
+            'nat_proxy' => fn () => $this->genNatProxy(),
+            'legit_anomalous' => fn () => $this->genLegitAnomalous(),
         ];
     }
 
@@ -287,6 +355,7 @@ class SecurityEvaluateCommand extends Command
         return $events;
     }
 
+
     private function genBruteForce(): array
     {
         $events = [];
@@ -297,6 +366,7 @@ class SecurityEvaluateCommand extends Command
 
         return $events;
     }
+
 
     private function genCredentialStuffing(): array
     {
@@ -312,6 +382,7 @@ class SecurityEvaluateCommand extends Command
         return $events;
     }
 
+
     private function genPasswordSpraying(): array
     {
         $events = [];
@@ -322,6 +393,7 @@ class SecurityEvaluateCommand extends Command
 
         return $events;
     }
+
 
     private function genDistributed(): array
     {
@@ -334,6 +406,7 @@ class SecurityEvaluateCommand extends Command
 
         return $events;
     }
+
 
     /**
      * Below-threshold joint rotation (Reviewer Comment 2):
@@ -356,6 +429,7 @@ class SecurityEvaluateCommand extends Command
 
         return $events;
     }
+
 
     private function genLowAndSlow(): array
     {
@@ -384,6 +458,7 @@ class SecurityEvaluateCommand extends Command
         return $events;
     }
 
+
     private function genNatGaming(): array
     {
         $events = [];
@@ -401,6 +476,101 @@ class SecurityEvaluateCommand extends Command
             for ($g = 0; $g < 3; $g++) {
                 $events[] = [$ip, "victim_{$v}@target.com", true, false];
             }
+        }
+
+        return $events;
+    }
+
+    /**
+     * M03 (Comment 8): Post-quarantine NAT availability evaluation.
+     *  - Phase 1 (3 legit): NAT-seeding logins from distinct valid accounts
+     *  - Phase 2 (30 attack): 10 victims x 3 guesses (triggers Abuse Circuit Breaker at 5th victim)
+     *  - Phase 3 (10 legit): Innocent co-workers attempting valid logins DURING quarantine
+     */
+    private function genNatPostQuarantine(): array
+    {
+        $events = $this->genNatGaming();
+        $ip = '100.64.99.1';
+
+        for ($c = 0; $c < 10; $c++) {
+            $events[] = [$ip, "innocent_coworker_{$c}@corp.com", false, true];
+        }
+
+        return $events;
+    }
+
+    /**
+     * M03 Topology 1: Residential Broadband (1-2 users behind home IP).
+     */
+    private function genNatResidential(): array
+    {
+        $events = [];
+        $ip = '198.51.100.10';
+        $events[] = [$ip, 'home_user_1@home.net', false, true];
+        $events[] = [$ip, 'home_user_2@home.net', false, true];
+        for ($i = 0; $i < 20; $i++) {
+            $events[] = [$ip, 'home_user_1@home.net', true, false];
+        }
+        // Legitimate retry by second household member after block
+        $events[] = [$ip, 'home_user_2@home.net', false, true];
+
+        return $events;
+    }
+
+    /**
+     * M03 Topology 2: Enterprise NAT with Quarantine Expiry Recovery.
+     *  - Phase 1: 3 legitimate NAT seeding logins
+     *  - Phase 2: 30 attacks (10 victims x 3) triggering circuit breaker quarantine
+     *  - Phase 3: 5 innocent co-workers DURING quarantine
+     *  - Phase 4: __EXPIRE__ marker (simulates 900s fixed-window TTL expiry)
+     *  - Phase 5: 5 innocent co-workers AFTER quarantine expiry (verifies recovery)
+     */
+    private function genNatEnterpriseExpiry(): array
+    {
+        $events = $this->genNatGaming();
+        $ip = '100.64.99.1';
+
+        for ($c = 0; $c < 5; $c++) {
+            $events[] = [$ip, "during_quarantine_{$c}@corp.com", false, true];
+        }
+
+        $events[] = ['__EXPIRE__', $ip, false, false];
+
+        for ($c = 0; $c < 5; $c++) {
+            $events[] = [$ip, "after_expiry_{$c}@corp.com", false, true];
+        }
+
+        return $events;
+    }
+
+    /**
+     * M03 Topology 3: Commercial Proxy / VPN (0 legitimate users, pure attack traffic).
+     */
+    private function genNatProxy(): array
+    {
+        $events = [];
+        $ip = '203.0.113.200';
+        for ($i = 0; $i < 25; $i++) {
+            $events[] = [$ip, "proxy_victim_{$i}@corp.com", true, false];
+        }
+
+        return $events;
+    }
+
+    /**
+     * M01 (Comment 5): Legitimate anomalous users making 3-4 typos before succeeding
+     * so legitimate traffic crosses email_attempts >= 3 and reaches the LLM.
+     */
+    private function genLegitAnomalous(): array
+    {
+        $events = [];
+        for ($u = 0; $u < 10; $u++) {
+            $ip = "10.20.{$u}.1";
+            $email = "anomalous_legit_{$u}@corp.com";
+            for ($t = 0; $t < 3; $t++) {
+                $events[] = [$ip, $email, false, false];
+            }
+            $events[] = [$ip, $email, false, true];
         }
 
         return $events;
@@ -453,17 +623,43 @@ class SecurityEvaluateCommand extends Command
         $legitClassifiedSuspicious = 0;
         $legitClassifiedSafe = 0;
 
+        // M01: Independent eligible-population verdict telemetry (decoupled from enforcement)
+        $indepEligible = 0;
+        $indepNotCalledEarlyBlock = 0;
+        $indepNotCalledSubThreshold = 0;
+        $indepParseValid = 0;
+        $indepParseUnparseable = 0;
+        $indepParseTransportError = 0;
+        $rawAttackMalicious = $rawAttackSuspicious = $rawAttackSafe = 0;
+        $rawLegitMalicious = $rawLegitSuspicious = $rawLegitSafe = 0;
+        $fusedEligAttackMal = $fusedEligAttackSusp = $fusedEligAttackSafe = 0;
+        $fusedEligLegitMal = $fusedEligLegitSusp = $fusedEligLegitSafe = 0;
+
         $engine = (string) ($this->option('engine') ?? 'hysa');
         $latencies = [];
         $usedThrottleKeys = [];
 
         foreach ($events as [$ip, $email, $isAttack, $isSuccess]) {
+            if ($ip === '__EXPIRE__') {
+                // Simulate 900s fixed-window TTL expiry for $email (the target IP)
+                $targetIp = $email;
+                SecurityStore::del([
+                    "attack:login:ip:{$targetIp}",
+                    "blocked:ip:{$targetIp}",
+                    "blocked:accounts:ip:{$targetIp}",
+                    "success:emails:ip:{$targetIp}",
+                    "mcp:degraded:ip:{$targetIp}",
+                    "challenge:issued:ip:{$targetIp}",
+                ]);
+                continue;
+            }
             $ipKey = "attack:login:ip:$ip";
             $emailKey = "attack:login:email:$email";
             $usedKeys[$ipKey] = true;
             $usedKeys[$emailKey] = true;
 
             $startReq = microtime(true);
+            $reason429 = 'laravel_rate_limiter'; // engine-specific default
 
             if ($engine === 'laravel_throttle') {
                 $throttleKey = strtolower($email).'|'.$ip;
@@ -516,14 +712,77 @@ class SecurityEvaluateCommand extends Command
 
                 $response = $middleware->handle($request, fn () => response('ALLOWED'));
                 $status = $response->getStatusCode();
+                $reason429 = (string) $response->headers->get('X-Mcp-429-Reason', 'unknown');
 
                 // Comment 5: Extract both classification decision and enforcement status
                 $decision = $response->headers->get('X-Mcp-Decision')
                     ?? ($status === 403 ? 'MALICIOUS' : ($status === 428 ? 'SUSPICIOUS' : 'SAFE'));
+
+                // M01: Independent verdict instrumentation
+                $modelCalled = $response->headers->get('X-Mcp-Model-Called') === '1';
+                $rawAiDecision = (string) ($response->headers->get('X-Mcp-Raw-Ai-Decision') ?? 'NONE');
+                $parseStatus = (string) ($response->headers->get('X-Mcp-Parse-Status') ?? 'not_called');
+                $fusedDecision = (string) ($response->headers->get('X-Mcp-Fused-Decision') ?? 'SUB_THRESHOLD');
+
+                if ($modelCalled) {
+                    $indepEligible++;
+                    if ($parseStatus === 'valid') {
+                        $indepParseValid++;
+                    } elseif ($parseStatus === 'transport_error') {
+                        $indepParseTransportError++;
+                    } else {
+                        $indepParseUnparseable++;
+                    }
+
+                    if ($rawAiDecision !== 'NONE') {
+                        if ($isAttack) {
+                            if ($rawAiDecision === 'MALICIOUS') {
+                                $rawAttackMalicious++;
+                            } elseif ($rawAiDecision === 'SUSPICIOUS') {
+                                $rawAttackSuspicious++;
+                            } else {
+                                $rawAttackSafe++;
+                            }
+                        } else {
+                            if ($rawAiDecision === 'MALICIOUS') {
+                                $rawLegitMalicious++;
+                            } elseif ($rawAiDecision === 'SUSPICIOUS') {
+                                $rawLegitSuspicious++;
+                            } else {
+                                $rawLegitSafe++;
+                            }
+                        }
+                    }
+
+                    if ($isAttack) {
+                        if ($fusedDecision === 'MALICIOUS') {
+                            $fusedEligAttackMal++;
+                        } elseif ($fusedDecision === 'SUSPICIOUS') {
+                            $fusedEligAttackSusp++;
+                        } else {
+                            $fusedEligAttackSafe++;
+                        }
+                    } else {
+                        if ($fusedDecision === 'MALICIOUS') {
+                            $fusedEligLegitMal++;
+                        } elseif ($fusedDecision === 'SUSPICIOUS') {
+                            $fusedEligLegitSusp++;
+                        } else {
+                            $fusedEligLegitSafe++;
+                        }
+                    }
+                } else {
+                    if ($fusedDecision === 'EARLY_BLOCK') {
+                        $indepNotCalledEarlyBlock++;
+                    } else {
+                        $indepNotCalledSubThreshold++;
+                    }
+                }
             }
 
             $reqLatencyMs = (microtime(true) - $startReq) * 1000;
             $latencies[] = $reqLatencyMs;
+            $this->allLatencies[] = $reqLatencyMs;
 
             if ($isAttack) {
                 if ($decision === 'MALICIOUS') {
@@ -538,6 +797,12 @@ class SecurityEvaluateCommand extends Command
                     $attackBlocked++;
                 } elseif ($status === 429) {
                     $attackThrottled++;
+                    // Audit fix (2026-11-28): attribute each 429 to its source
+                    if ($reason429 === 'degraded_n_strike') {
+                        $this->throttle429Degraded++;
+                    } else {
+                        $this->throttle429Challenge++;
+                    }
                 } elseif ($status === 428) {
                     $attackChallenged++;
                 } elseif ($status === 200) {
@@ -665,17 +930,39 @@ class SecurityEvaluateCommand extends Command
             'legit_allowed'     => $legitAllowed,
         ];
 
+        $independentClassification = [
+            'eligible_events' => $indepEligible,
+            'not_called_early_block' => $indepNotCalledEarlyBlock,
+            'not_called_sub_threshold' => $indepNotCalledSubThreshold,
+            'parse_valid' => $indepParseValid,
+            'parse_unparseable' => $indepParseUnparseable,
+            'parse_transport_error' => $indepParseTransportError,
+            'raw_ai_attack_malicious' => $rawAttackMalicious,
+            'raw_ai_attack_suspicious' => $rawAttackSuspicious,
+            'raw_ai_attack_safe' => $rawAttackSafe,
+            'raw_ai_legit_malicious' => $rawLegitMalicious,
+            'raw_ai_legit_suspicious' => $rawLegitSuspicious,
+            'raw_ai_legit_safe' => $rawLegitSafe,
+            'fused_eligible_attack_malicious' => $fusedEligAttackMal,
+            'fused_eligible_attack_suspicious' => $fusedEligAttackSusp,
+            'fused_eligible_attack_safe' => $fusedEligAttackSafe,
+            'fused_eligible_legit_malicious' => $fusedEligLegitMal,
+            'fused_eligible_legit_suspicious' => $fusedEligLegitSusp,
+            'fused_eligible_legit_safe' => $fusedEligLegitSafe,
+        ];
+
         return $this->metrics(
-            $tp, $fp, $tn, $fn, $aiInvocations, count($events),
+            $tp, $fp, $tn, $fn, $aiInvocations, count($latencies),
             $challengeDenials, $legitChallenged, $attackAiInvocations,
-            $classification, $enforcement, $latency
+            $classification, $enforcement, $latency, $independentClassification
         );
     }
 
     private function metrics(
         int $tp, int $fp, int $tn, int $fn, int $aiCalls, int $total,
         int $challengeDenials = 0, int $legitChallenged = 0, int $attackAiCalls = 0,
-        array $classification = [], array $enforcement = [], array $latency = []
+        array $classification = [], array $enforcement = [], array $latency = [],
+        array $independentClassification = []
     ): array {
         $positive = $tp + $fn;
         $negative = $tn + $fp;
@@ -713,6 +1000,7 @@ class SecurityEvaluateCommand extends Command
             'ai_invocation_rate' => $total > 0 ? round($aiCalls / $total, 4) : null,
             'ai_never_invoked_fraction' => $aiNeverInvokedFraction,
             'classification' => $classification,
+            'independent_classification' => $independentClassification,
             'enforcement' => $enforcement,
             'fpr_ci95' => [
                 'wilson_lower' => $fprCi95Wilson['lower'],
@@ -747,14 +1035,31 @@ class SecurityEvaluateCommand extends Command
             'legit_allowed'     => array_sum(array_column(array_column($this->results, 'enforcement'), 'legit_allowed')),
         ];
 
-        $latMeans = array_values(array_filter(array_column(array_column($this->results, 'latency'), 'mean_ms')));
+        $pooledLat = $this->allLatencies;
+        sort($pooledLat);
+        $nPool = count($pooledLat);
+        $totalElapsedMs = array_sum($pooledLat);
         $totLat = [
-            'mean_ms' => count($latMeans) > 0 ? round(array_sum($latMeans) / count($latMeans), 2) : 0.0,
-            'p50_ms'  => count($latMeans) > 0 ? round(array_sum(array_column(array_column($this->results, 'latency'), 'p50_ms')) / count($latMeans), 2) : 0.0,
-            'p95_ms'  => count($latMeans) > 0 ? round(array_sum(array_column(array_column($this->results, 'latency'), 'p95_ms')) / count($latMeans), 2) : 0.0,
-            'p99_ms'  => count($latMeans) > 0 ? round(array_sum(array_column(array_column($this->results, 'latency'), 'p99_ms')) / count($latMeans), 2) : 0.0,
-            'throughput_rps' => count($latMeans) > 0 ? round(array_sum(array_column(array_column($this->results, 'latency'), 'throughput_rps')) / count($latMeans), 1) : 0.0,
+            'total_elapsed_ms' => round($totalElapsedMs, 2),
+            'mean_ms' => $nPool > 0 ? round($totalElapsedMs / $nPool, 2) : 0.0,
+            'p50_ms'  => $nPool > 0 ? round($pooledLat[(int) ($nPool * 0.50)], 2) : 0.0,
+            'p95_ms'  => $nPool > 0 ? round($pooledLat[(int) min($nPool - 1, (int) ($nPool * 0.95))], 2) : 0.0,
+            'p99_ms'  => $nPool > 0 ? round($pooledLat[(int) min($nPool - 1, (int) ($nPool * 0.99))], 2) : 0.0,
+            'throughput_rps' => $totalElapsedMs > 0 ? round($nPool / ($totalElapsedMs / 1000), 1) : 0.0,
         ];
+
+        $indepKeys = [
+            'eligible_events', 'not_called_early_block', 'not_called_sub_threshold',
+            'parse_valid', 'parse_unparseable', 'parse_transport_error',
+            'raw_ai_attack_malicious', 'raw_ai_attack_suspicious', 'raw_ai_attack_safe',
+            'raw_ai_legit_malicious', 'raw_ai_legit_suspicious', 'raw_ai_legit_safe',
+            'fused_eligible_attack_malicious', 'fused_eligible_attack_suspicious', 'fused_eligible_attack_safe',
+            'fused_eligible_legit_malicious', 'fused_eligible_legit_suspicious', 'fused_eligible_legit_safe',
+        ];
+        $indepSums = [];
+        foreach ($indepKeys as $ik) {
+            $indepSums[$ik] = array_sum(array_column(array_column($this->results, 'independent_classification'), $ik));
+        }
 
         $totals = $this->metrics(
             array_sum(array_column($this->results, 'tp')),
@@ -768,7 +1073,8 @@ class SecurityEvaluateCommand extends Command
             array_sum(array_column($this->results, 'attack_ai_invocations')),
             $classSums,
             $enforceSums,
-            $totLat
+            $totLat,
+            $indepSums
         );
 
         return [
@@ -776,6 +1082,7 @@ class SecurityEvaluateCommand extends Command
             'ai_mode' => $mode,
             'engine'  => (string) ($this->option('engine') ?? 'hysa'),
             'seed' => $seed,
+            'throttle_429' => ['degraded_n_strike' => $this->throttle429Degraded, 'challenge_issuance_limit' => $this->throttle429Challenge],
             // Model transparency (Comment 1): every report states exactly
             // which provider/model/host produced the AI verdicts.
             'model' => [

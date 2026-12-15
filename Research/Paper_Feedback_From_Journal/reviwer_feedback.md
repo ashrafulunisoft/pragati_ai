@@ -55,4 +55,4 @@ Addressing these points would substantially strengthen the manuscript's methodol
 | ৭ | Latency benchmark | ✅ সম্পন্ন (৫-পাথ benchmark, p50/p95/p99) | Entry 07 |
 | ৮ | NAT manipulation | ✅ সম্পন্ন (nat_gaming + circuit breaker) | Entry 08 |
 
-**বাকি কাজ:** ম্যানুস্ক্রিপ্টে পরিবর্তন বসানো + হাইলাইট, রেসপন্স লেটার ফাইনাল, সাবমিশন।
+**বাকি কাজ (শুধু D2):** ১৮-পৃষ্ঠার revised `.tex`-এ Entry 01–11.8-এর পরিবর্তন বসিয়ে ওভারলিফ-কম্পাইল → Marked/Clean PDF + Rebuttal রিজেনারেট → ৬-গেট চেক → সাবমিশন। *(হালনাগাদ 2026-11-28: অডিট-চেকলিস্ট ১৭/১৭; সব এক্সপেরিমেন্ট আর্টিফ্যাক্ট-সমর্থিত; 141/141 টেস্ট।)*

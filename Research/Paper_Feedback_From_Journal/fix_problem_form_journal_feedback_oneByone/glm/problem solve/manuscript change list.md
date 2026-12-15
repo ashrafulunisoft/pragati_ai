@@ -66,3 +66,40 @@
 - [ ] `RESPONSE_TO_REVIEWERS.md`-এর পেজ-নম্বরগুলো ফাইনাল PDF-এর সাথে মিলিয়ে বসান (এখন "Pages 10–13" ইত্যাদি placeholder)
 - [ ] Cover letter আপডেট + পোর্টালে আপলোড: (১) revised manuscript (২) response letter
 - [ ] ডেডলাইন পোর্টালে যাচাই
+
+
+---
+
+# ⭐ চূড়ান্ত সংযোজন — Entry 10–11.8 থেকে (2026-11-28; ওভারলিফ-কর্মী এই ব্লকটাও বসাবেন)
+
+> নিচের সারিগুলো **Entry 10–11.8**-এর paste-ready টেক্সটের ইনডেক্স — বিস্তারিত ওয়ার্ডিং `update research paper.md`-এর নির্দিষ্ট সেকশনে।
+
+| # | সেকশন | পরিবর্তন | উৎস-এন্ট্রি |
+|---|---|---|---|
+| ১৯ | §5.4 | **ভ্যারিয়েন্স-reconcile প্যারা** (৫-সিড গড় বনাম same-seed 69.34–78.83; "temperature 0 ≠ determinism"; ±10pp=noise) + unparseable-হার ডিসক্লোজার (6.6%↔16.3%) | 10.1 |
+| ২০ | Table 6a | **প্রতিস্থাপন:** independent raw/fused টেবিল (instrumented run) + ৫-সিড টেবিল enforcement-লেবেলে (verdict-কলাম বাদ, "361=403" দাবি বাদ) | 11.1 |
+| ২১ | §4.3/Table 3 | F4 = "AI available, neutral" + আলাদা *(degraded)* সারি; strike-semantics (strike=3→429+900s→পরে 403; strikes 1–2 monitored); challenge-limit→429 | 11.1 |
+| ২২ | §4.1/§5.6 | Entry 02-সংশোধন: ৫৪ intercepted ≠ AI-evaluation (**২৭ আসল কল** + early-exit) | 11.1 |
+| ২৩ | §4.4/§6.2/Table 9 | NAT-সংশোধন ৮ জায়গায়: "at least 25", fixed-window set-level TTL, সম্ভাবনা-দাবি বাদ, "0% collateral"→5/13+100% recovery, "সর্বোচ্চ ৫ অ্যাকাউন্ট"→CB-শর্ত | 10.2 + 11.1 |
+| ২৪ | §5.3 | Matched 186-trace সংখ্যা (16.79/83.94/21.17) + **4.2×/14.6pp ফ্রেমিং** (Redis-only অতিক্রম স্বীকার) | 11.1 |
+| ২৫ | §6 | **"AI কী কেনে" Discussion-প্যারা** (৪-দফা মূল্য: degraded-resilience, graded 428, contextual scoping, adversarial bound) | 10.3 |
+| ২৬ | §5.1/Appendix | **Transport disclosure:** লাইন রান = direct transport; MCP = simulated ablation (+0.43ms); **নতুন live-MCP রান** (58.39%, 34/87=39% transport-error — সৎ ফ্রেমিং + session-reuse/caching ভবিষ্যৎ-কাজ) | 11.7–11.8 |
+| ২৭ | §5.4/Limitations | **লাইভ anomalous-legit দ্বৈত-মেট্রিক:** model-FPR 0/9, hard-block 0, rule-floor friction 9/40 recoverable (simulated 10/10 MALICIOUS-এর বিপরীত) | 11.6–11.7 |
+| ২৮ | Appendix | **Verbatim MCP tool schema** + "parser SUSPICIOUS-ও নেয়" নোট + env-নামকরণ কনভেনশন (legacy MINIMAX_* + GEMINI_API_KEY অগ্রাধিকার — substitutability-প্রমাণ হিসেবে) | 11.5 |
+| ২৯ | Fig 1–2 | চূড়ান্ত সংস্করণ (28 নভে, degraded-লেবেলসহ) — Entry 09-এর নির্দেশ অনুযায়ী প্রিন্ট-সাইজ যাচাই বাকি | 09 + 11 |
+
+**রান-নির্দেশিকা (যেকোনো সংখ্যা পুনঃউৎপাদন):** `php artisan security:evaluate --ai=live --driver=mcp --scenario="<৭-সিনারিও>" --seed=42` · `--scenario=legit_anomalous` · `.env`-এ `GEMINI_API_KEY` (AIza… প্রস্তাবিত)।
+
+
+---
+
+# ⭐ ফাইনাল সংযোজন — Entry 12.1–12.8 থেকে (2026-11-30 / 2026-12-01)
+
+| # | সেকশন | পরিবর্তন | উৎস-এন্ট্রি |
+|---|---|---|---|
+| ৩০ | §4.3/§5.4 | **Degraded Step 5 + 429 দ্বৈত-উৎস + Wilson CI primary:** Algorithm 1 Step 5 সিঙ্ক, `HTTP 429` (`degraded_n_strike` vs `>10/IP challenge_issuance_limit`), Rule-of-Three UB + Wilson 95% CI | 12.1–12.3 |
+| ৩১ | §5.1/§7 | **Synthetic Benchmark Justification & Future Work (6+1):** আচরণগত প্যারামিটার-ভিত্তিক জেনারেটর + `Scope Boundaries` | 12.5 |
+| ৩২ | §5.2/§5.3/§6 | **MCC (`0.6233`), 2,000-sample Bootstrap 95% CI, Empirical Redis 7 Memory (`2.011 MB` across 17,000 keys) ও MCP Threat Analysis** (`401` oracle prevention, `-32601` tool poisoning prevention) | 12.6 |
+| ৩৩ | §5.3 | **Controlled LLM-Isolation (`deterministic_hybrid` vs. Full HySA-MCP):** `79.56%` (`0` 403s, `90` 428s) vs. Full HySA (`65`–`115` 403s, `74.4%` challenge reduction) | 12.7 |
+| ৩৪ | §1/§6/§7 | **Red-Team Pre-Emptive Framing:** Fault-tolerant systems composition novelty, 4-feature prompt honesty, corporate NAT DoS mitigation, `Precision=1.000` vs `MCC` | 12.8 |
+| ৩৫ | Code + `main.tex` + PDFs | **`SecurityPrompt.php` (`SAFE, SUSPICIOUS, or MALICIOUS`) অ্যালাইনমেন্ট + ১৪-পৃষ্ঠার `svjour3` `main.tex` (৩৫ BibTeX refs, ৩ figures, ৮ tables, Appendix A; `0` warnings/errors → `3. Clean_Revised_Manuscript.pdf`) + `RESPONSE_TO_REVIEWERS.md` পূর্ণ সিঙ্ক (`1. Response_to_Reviewers_Rebuttal_Letter.pdf`) + `0. Cover_Letter_IJIS_Revision.pdf`** | 12.9 |

@@ -85,12 +85,19 @@ The reviewer raises an essential architectural insight. In the revised manuscrip
 
 ---
 
-## ৪. সাবমিশনের পূর্ববর্তী চেকলিস্ট (Pre-Submission Checklist)
+## ৪. সাবমিশনের পূর্ববর্তী চেকলিস্ট (Pre-Submission Checklist — Phase 1 + Phase 2 Audit)
 
-- [ ] লাইভ এআই ইভালুয়েশন রান করে টেবিল ৬ এর নতুন ডেটা জেনারেট করা হয়েছে।
-- [ ] Algorithm 1 ও Algorithm 2 এর সিউডোকোড পেপারের LaTeX ফাইলে আপডেট করা হয়েছে।
-- [ ] ল্যাটেন্সি বেঞ্চমার্কের p50/p95/p99 ডেটা টেবিলে যুক্ত করা হয়েছে।
-- [ ] পেপারে সব ধরনের "১০০% নিরাপদ" জাতীয় অতি-দাবি বাস্তবসম্মত ভাষায় পরিবর্তন করা হয়েছে।
-- [ ] পেপারের রিভাইজড ভার্সনে পরিবর্তিত লেখাগুলো নীল রঙে হাইলাইট করা হয়েছে।
-- [ ] সম্পূর্ণ Point-by-Point Rebuttal PDF ডকুমেন্ট তৈরি করা হয়েছে।
-- [ ] স্প্রিংগার নেচারের সাবমিশন পোর্টালে গিয়ে রিভিশন ফাইলসমূহ আপলোড করা হয়েছে।
+### Phase 1 (সম্পন্ন)
+- [x] লাইভ এআই ইভালুয়েশন (`gemini-3.1-flash-lite`, ৫ সিড) ও `139/139` ইউনিট টেস্ট (`628 assertions`) পাস।
+- [x] Algorithm 1 ও Algorithm 2 কোডের সাথে মিলিয়ে পুনর্লিখন ও HTTP 428 এনফোর্সমেন্ট নিশ্চিতকরণ।
+- [x] ল্যাটেন্সি বেঞ্চমার্ক (`security:benchmark`) ও Limitations সেকশন যুক্ত।
+- [x] প্রাথমিক Marked-Up PDF, Clean PDF, LaTeX Zip ও Rebuttal Letter তৈরি (`glm/problem solve/`)।
+
+### Phase 2 — সাজিদ ভাইয়ের রিভিউ রিপোর্ট (`REVISE BEFORE RESUBMISSION`) অনুযায়ী করণীয়
+- [ ] **P1 (M01):** `raw_ai_verdict` ও `model_called` আলাদা লগ করে independent classification vs action interception পৃথক করা।
+- [ ] **P1 (M02):** অভিন্ন ট্রেস ও অভিন্ন সিডে সব বেসলাইন (`laravel_throttle`, `redis_only`, `rule_based`, `HySA-sim`, `HySA-live`) ও `direct vs mcp` matched রান সম্পন্ন করা।
+- [ ] **P1 (M03):** `nat_gaming`-এ post-quarantine বৈধ রিকোয়েস্ট যোগ করে Circuit Breaker ON vs OFF মেপে দেখানো।
+- [ ] **P1/P2 (Telemetry & Schema):** `AnalyzeLoginRiskTool::inputSchema()` Appendix A-তে যোগ, `SAFE/MALICIOUS` vs `SUSPICIOUS` পার্সার আচরণ ব্যাখ্যা, `25`/`23` error breakdown এবং Table 8 `C=100` (achieved 30) স্পষ্ট করা।
+- [ ] **P2 (`T01–T08`):** Abstract rounding (`70.79%`), §4.3 repetition অপসারণ, challenge limit **HTTP 429** (`McpMaliciousLoginMiddleware.php:184`) উল্লেখ, `off`-মোডে `89` escalation opportunities স্পষ্ট করা, `"Appendix Appendix"` ফিক্স।
+- [ ] **P2 (Figures 1–2):** `fig1.mmd` ও `fig2.mmd` আপডেট (F1–F5b, NAT circuit breaker, degraded 429→900s block, 428 terminal, no single-request gate loop)।
+- [ ] **P3 (LaTeX Layout):** পুরনো `main_springer(1).tex` ব্যবহার **না করা**; Table 1 width, Listing 1 LUA delimiter একসাথে রাখা, Page 11-এর ৬টি টেবিল ভাগ করা, এবং ফাইনাল Rebuttal Letter-এর পেজ/টেবিল নম্বর আপডেট করা।
