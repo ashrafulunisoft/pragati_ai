@@ -242,14 +242,15 @@ class ChatbotController extends Controller
         $hasPolicyWord = preg_match('/\b(policy|polisy|policies|order|orders|ordar)\b|পলিসি|অর্ডার/iu', $message)
             || (preg_match('/\b(package|packages|pakeg|pkg)\b|প্যাকেজ/iu', $message)
                 && preg_match('/\b(kina|ace|ache|amar|amr|my|have|active)\b|কেনা|আছে|আমার/iu', $message));
-        $hasDetailWord = preg_match('/\b(detail|details|wise|ways|status|list|all|sob|gob|show|dekhaw|dekhao|dekhte)\b|দেখাও|তালিকা|বিস্তারিত|সবগুলো/iu', $message);
-        $isCountQuestion = preg_match('/\b(koyta|koita|koto\s*golo|koto\s*gula|kotogulo|how many|total|count)\b|কয়টা|কতটি|কতগুলো/iu', $message);
+        $hasDetailWord = preg_match('/\b(detail|details|wise|ways|status|list|all|sob|gob|show|dekhaw|dekhao|dekhte|din|customer|owner)\b|দেখাও|দিন|তালিকা|বিস্তারিত|সবগুলো|গ্রাহক/iu', $message);
+        $isCountQuestion = preg_match('/\b(mot|koyta|koita|koto\s*golo|koto\s*gula|kotogulo|how many|total|count)\b|মোট|কয়টা|কতটি|কতগুলো/iu', $message);
+        $isAllFollowup = preg_match('/^(sob\s*golo|sob\s*gula|sob|gob|all|সবগুলো|সব)$/iu', trim($message));
 
-        if (!$isLatestQuestion && (!$hasPolicyWord || (!$hasDetailWord && !$isCountQuestion))) {
+        if (!$isAllFollowup && !$isLatestQuestion && (!$hasPolicyWord || (!$hasDetailWord && !$isCountQuestion))) {
             return null;
         }
 
-        $query = Order::where('user_id', $userId)->with('package')->orderBy('id', 'desc');
+        $query = Order::where('user_id', $userId)->with(['package', 'user'])->orderBy('id', 'desc');
 
         if ($isLatestQuestion && !$hasDetailWord && !$isCountQuestion) {
             $query->limit(1);
@@ -277,7 +278,11 @@ class ChatbotController extends Controller
             $validFrom = $order->start_date ? \Carbon\Carbon::parse($order->start_date)->format('d M Y') : 'N/A';
             $validTo = $order->end_date ? \Carbon\Carbon::parse($order->end_date)->format('d M Y') : 'N/A';
 
+            $customerName = $order->user?->name ?? 'N/A';
+            $customerEmail = $order->user?->email ?? 'N/A';
+
             return "Order #{$order->id} | Policy: {$order->policy_number}\n"
+                . "Customer: {$customerName} | Email: {$customerEmail}\n"
                 . "Package: {$order->package->name} | Status: " . ucfirst($order->status) . "\n"
                 . "Price: ৳" . number_format((float)$order->package->price, 2) . " | Coverage: ৳" . number_format($coverage, 2) . "\n"
                 . "Claimed: ৳" . number_format($claimed, 2) . " | Remaining: ৳" . number_format($remaining, 2) . "\n"
