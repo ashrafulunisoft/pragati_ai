@@ -229,9 +229,13 @@ class ChatbotController extends Controller
                     if ($assistantMsg && !empty($assistantMsg['tool_calls'])) {
                         $messages[] = $assistantMsg;
                         $rawToolOutputs = [];
+                        $directReturn = false;
 
                         foreach ($assistantMsg['tool_calls'] as $tc) {
                             $fnName = $tc['function']['name'] ?? '';
+                            if (in_array($fnName, ['get_policies', 'get_claim_summary'], true)) {
+                                $directReturn = true;
+                            }
                             $args = json_decode((string)($tc['function']['arguments'] ?? '{}'), true) ?: [];
                             $toolOutput = $this->dispatchToolCall($fnName, $args, $userId);
                             $rawToolOutputs[] = $toolOutput;
@@ -241,6 +245,11 @@ class ChatbotController extends Controller
                                 'tool_call_id' => $tc['id'] ?? $fnName,
                                 'content' => $toolOutput,
                             ];
+                        }
+
+                        // Return exact structured PHP output for multi-item reports so the LLM never summarizes them as "listed above"
+                        if ($directReturn) {
+                            return ['used_tool' => true, 'reply' => implode("\n\n", $rawToolOutputs)];
                         }
 
                         // Second AI pass: AI reads the real PHP function result and replies to the customer

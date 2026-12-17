@@ -505,6 +505,33 @@
         .text-shadow-white { text-shadow: 0 0 15px rgba(255, 255, 255, 0.2); }
         .text-shadow-blue { text-shadow: 0 0 10px rgba(59, 130, 246, 0.5); }
         .cursor-pointer { cursor: pointer; }
+
+        /* Dark Glass Pagination */
+        .pagination { gap: 6px; margin-bottom: 0; }
+        .pagination .page-link {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #e2e8f0;
+            border-radius: 10px !important;
+            padding: 6px 12px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .pagination .page-link:hover {
+            background: rgba(59, 130, 246, 0.25);
+            border-color: rgba(59, 130, 246, 0.5);
+            color: #fff;
+        }
+        .pagination .page-item.active .page-link {
+            background: linear-gradient(135deg, #3b82f6, #6366f1);
+            border-color: transparent;
+            color: #fff;
+        }
+        .pagination .page-item.disabled .page-link {
+            background: rgba(255, 255, 255, 0.02);
+            border-color: rgba(255, 255, 255, 0.06);
+            color: rgba(255, 255, 255, 0.3);
+        }
     </style>
 </head>
 <body>
